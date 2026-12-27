@@ -46,7 +46,10 @@ jobs:
           test -d "$AU_BUNDLE"
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
           ditto "$AU_BUNDLE" "$HOME/Library/Audio/Plug-Ins/Components/K2000 Reborn.component"
-          xcrun auval -v aumu K2re K2rb
+          # Refresh the Core Audio component registry after installing a new AU bundle.
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          /usr/bin/auval -v aumu K2re K2rb
 
       - name: Package AU
         shell: bash
