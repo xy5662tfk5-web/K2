@@ -30,4 +30,4 @@ The CI workflow packages the AU, VST3 and Standalone app separately.
 
 ## Runtime requirements
 
-The plugin does not bundle ROM images. Choose a folder containing your own K2000 ROM dumps from the plugin's Settings panel. The plugin state stores the emulator memory and inserted disk images in the DAW project as implemented upstream.
+The macOS build boots **K2000 OS v3.87C by default**, and the Settings panel rejects a ROM folder that does not contain the complete 3.87C engine ROM pair and its required shared ROMs. OS v1.0C remains an optional manual switch only after a valid 3.87C ROM set is present. The plugin does not bundle ROM images; supply your own dumps. The plugin state stores the emulator memory and inserted disk images in the DAW project as implemented upstream.

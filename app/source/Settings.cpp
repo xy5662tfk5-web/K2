@@ -111,7 +111,7 @@ void SettingsPage::paint(juce::Graphics& g) {
     const auto folder = processor_.romFolder();
     g.setColour(juce::Colour(0xfff2eddc));
     look_.letters->draw(g, "Settings", 80, 74, 28, false);
-    line(folder == juce::File() ? "None chosen yet. The files of one OS version are enough, v3.87C or v1.0C; their names don't matter." : folder.getFullPathName(), 80, 142, 15, 0xfff2eddc);
+    line(folder == juce::File() ? "OS v3.87C is required and starts by default. Its ROM file names do not matter; v1.0C remains an optional manual switch." : folder.getFullPathName(), 80, 142, 15, 0xfff2eddc);
     if (error_.isNotEmpty()) line(error_, 80, 170, 15, 0xffffc060);
     else line(processor_.addForOther(), 80, 170, 15, 0xfff2eddc);
     line("Each version has its own memory.", 320, 219, 15, 0xfff2eddc);

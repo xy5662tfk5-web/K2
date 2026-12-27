@@ -37,7 +37,7 @@ The AU bundle is produced under `build-mac/app/K2000Reborn_artefacts/Release/AU/
 
 ## ROM setup
 
-The emulator runs the original K2000 operating system and requires the matching ROM dumps. ROMs are not distributed with this repository. See [the upstream guide](https://github.com/rommix0/kurzweil-k2000-reborn/blob/main/docs/guide.md#1-rom-files) for the expected ROM set.
+This macOS AU boots **K2000 OS v3.87C by default and requires its ROM set**. OS v1.0C remains available only as a manual switch when its ROMs are present. ROMs are not distributed with this repository. See [the upstream guide](https://github.com/rommix0/kurzweil-k2000-reborn/blob/main/docs/guide.md#1-rom-files) for the expected ROM filenames and common sample/effects ROMs.
 
 ## CI and validation
 

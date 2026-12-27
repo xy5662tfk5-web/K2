@@ -241,7 +241,8 @@ TEST(app_first_start) {
     CHECK(juce::Time::getMillisecondCounter() - t < 1000);
     CHECK(p.message().contains("First start"));
     CHECK(waitUntil([&] { return started(p); }, 30000));
-    CHECK(p.message().isEmpty() && f.dir.getChildFile("factory-3.87C.nv").getSize() == 0x102000);
+    CHECK(p.message().isEmpty() && p.os() == "3.87C");
+    CHECK(f.dir.getChildFile("factory-3.87C.nv").getSize() == 0x102000);
     CHECK(loudest(play(p, 50, {{0, note(true)}})) > .003f);
     t = juce::Time::getMillisecondCounter();
     K2Processor again(false);

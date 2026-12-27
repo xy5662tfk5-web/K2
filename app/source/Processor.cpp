@@ -134,7 +134,7 @@ K2Processor::K2Processor(bool standalone)
           const juce::ScopedLock callback(getCallbackLock());
           if (engine_) engine_->machine().insert(d, m);
       }) {
-    wantedOs_ = standalone_ ? settings_.getValue("os") : juce::String();
+    wantedOs_ = standalone_ ? settings_.getValue("os", kOsVersions[0]) : juce::String(kOsVersions[0]);
     for (size_t i = 0; i < controls_.size(); ++i) controls_[i] = params_.getRawParameterValue(kControlIds[i]);
     volume_ = params_.getRawParameterValue("volume");
     boost_ = params_.getRawParameterValue("boost");
@@ -164,8 +164,9 @@ juce::File K2Processor::romFolder() {
 
 bool K2Processor::setRomFolder(const juce::File& folder, juce::String& err) {
     const auto found = findRoms(folder);
-    if (!missingFor(found, kOsVersions[0]).isEmpty() && !missingFor(found, kOsVersions[1]).isEmpty()) {
-        err = "Not in this folder: " + missingText(found);
+    if (!missingFor(found, kOsVersions[0]).isEmpty()) {
+        err = "K2000 OS v3.87C is required for this macOS build. Not in this folder: " +
+              missingFor(found, kOsVersions[0]).joinIntoString(", ");
         return false;
     }
     const std::lock_guard<std::recursive_mutex> lock(stateLock_);
@@ -373,8 +374,16 @@ void K2Processor::start(Memory memory) {
                                           : "Not in " + folder.getFullPathName() + ": " + missingText(found);
         return;
     }
-    const juce::String os = there_.contains(memory.os) ? memory.os : there_.contains(wantedOs_) ? wantedOs_ : there_[0];
-    if (!memory.ram.empty() && memory.os != os) return;  // its ROMs went in this moment; the engine goes on
+    const juce::String requestedOs = memory.os.isNotEmpty() ? memory.os :
+                                    wantedOs_.isNotEmpty() ? wantedOs_ : juce::String(kOsVersions[0]);
+    if (!there_.contains(requestedOs)) {
+        triedFolder_ = folder.getFullPathName();
+        message_ = "OS v" + requestedOs + " can't be started. Not in " + folder.getFullPathName() + ": " +
+                   missingFor(found, requestedOs).joinIntoString(", ");
+        return;
+    }
+    const juce::String os = requestedOs;
+    if (!memory.ram.empty() && memory.os != os) return;  // the project memory belongs to another OS; leave it untouched
     k2::Roms roms;
     for (const auto& [name, data] : found)
         if (auto* slot = k2::app::romSlot(roms, name.toStdString(), os.toStdString())) *slot = data;
