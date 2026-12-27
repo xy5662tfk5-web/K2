@@ -1,0 +1,72 @@
+name: macOS Intel AU
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-intel-au:
+    name: Build and validate AU (x86_64 / Monterey)
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          cmake --version
+          clang --version
+
+      - name: Configure
+        run: |
+          cmake -S . -B build-mac -G Xcode \
+            -DK2_BUILD_APP=ON \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+
+      - name: Build AU, VST3, Standalone and tests
+        run: cmake --build build-mac --config Release --parallel 3
+
+      - name: Run automated tests
+        run: ctest --test-dir build-mac -C Release --output-on-failure
+
+      - name: Validate Audio Unit with auval
+        shell: bash
+        run: |
+          set -euo pipefail
+          AU_BUNDLE="$PWD/build-mac/app/K2000Reborn_artefacts/Release/AU/K2000 Reborn.component"
+          test -d "$AU_BUNDLE"
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          ditto "$AU_BUNDLE" "$HOME/Library/Audio/Plug-Ins/Components/K2000 Reborn.component"
+          xcrun auval -v aumu K2re K2rb
+
+      - name: Package AU
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent \
+            "build-mac/app/K2000Reborn_artefacts/Release/AU/K2000 Reborn.component" \
+            "dist/K2000-Reborn-AU-Intel.zip"
+          ditto -c -k --sequesterRsrc --keepParent \
+            "build-mac/app/K2000Reborn_artefacts/Release/VST3/K2000 Reborn.vst3" \
+            "dist/K2000-Reborn-VST3-Intel.zip"
+          ditto -c -k --sequesterRsrc --keepParent \
+            "build-mac/app/K2000Reborn_artefacts/Release/Standalone/K2000 Reborn.app" \
+            "dist/K2000-Reborn-Standalone-Intel.zip"
+
+      - name: Upload downloadable builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: K2000-Reborn-macOS-Intel
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
