@@ -250,6 +250,18 @@ TEST(app_first_start) {
     CHECK(started(again) && juce::Time::getMillisecondCounter() - t < 2000);
 }
 
+TEST(app_requires_os_387_roms) {
+    if (noRoms()) return;
+    Folder f(false);
+    K2Processor p(false);
+    p.prepareToPlay(44100, 512);
+    const auto onlyV1 = romsOf(f, "1.0C");
+    juce::String err;
+    CHECK(!p.setRomFolder(onlyV1, err));
+    CHECK(err.contains("OS v3.87C is required") && err.contains("eng387_hi"));
+    CHECK(!started(p));
+}
+
 TEST(app_rom_names_dont_matter) {
     if (noRoms()) return;
     Folder f(false);
