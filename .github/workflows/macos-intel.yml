@@ -49,7 +49,10 @@ jobs:
           # Refresh the Core Audio component registry after installing a new AU bundle.
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 2
-          /usr/bin/auval -v aumu K2re K2rb
+          # auval arguments are TYPE, SUBTYPE (PLUGIN_CODE), MANUFACTURER (PLUGIN_MANUFACTURER_CODE).
+          /usr/bin/auval -al | tee "$RUNNER_TEMP/au-components.txt"
+          grep -F "aumu K2rb K2re" "$RUNNER_TEMP/au-components.txt"
+          /usr/bin/auval -v aumu K2rb K2re
 
       - name: Package AU
         shell: bash
