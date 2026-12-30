@@ -127,7 +127,7 @@ void SettingsPage::paint(juce::Graphics& g) {
     line(folder == juce::File() ? "None chosen yet. The files of one OS version are enough, v3.87C or v1.0C; their names don't matter." : folder.getFullPathName(), 80, 142, 15, 0xfff2eddc);
     if (error_.isNotEmpty()) line(error_, 80, 170, 15, 0xffffc060);
     else line(processor_.addForOther(), 80, 170, 15, 0xfff2eddc);
-    line("OS v3.87C, setup ROM", 80, 219, 15, 0xfff2eddc);
+    line("OS v3.87C", 80, 219, 15, 0xfff2eddc);
     line("First four choices: OS v3.87C. Last choice: OS v1.0C. Each has its own memory.", 80, 248, 15, 0xfff2eddc);
     line("Power off and on. The memory stays.", 320, 281, 15, 0xfff2eddc);
     line("Back to the factory's memory.", 320, 321, 15, 0xfff2eddc);
