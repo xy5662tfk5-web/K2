@@ -9,6 +9,7 @@
 
 #include "Panel.h"
 #include "Processor.h"
+#include "Settings.h"
 #include "app/rom_id.h"
 #include "check.h"
 #include "k2_firmware.h"
@@ -249,6 +250,23 @@ TEST(app_buses) {
     CHECK(loud[1] > .01 && wrong < 1e-6);
     layout.outputBuses.set(0, juce::AudioChannelSet::mono());
     CHECK(!p.checkBusesLayoutSupported(layout));
+}
+
+TEST(app_settings_has_explicit_firmware_choices) {
+    K2Processor p(false);
+    SettingsPage page(p);
+    juce::StringArray labels;
+    for (int i = 0; i < page.getNumChildComponents(); ++i)
+        if (auto* button = dynamic_cast<juce::TextButton*>(page.getChildComponent(i))) labels.add(button->getButtonText());
+
+    CHECK(labels.contains("K2VX 5.00"));
+    CHECK(labels.contains("v1.0"));
+    CHECK(labels.contains("v1.2TS"));
+    CHECK(labels.contains("v6.0"));
+    CHECK(labels.contains("OS 1.0C"));
+    CHECK(std::string(kDefault387Os) == "3.87C-1.2TS");
+    for (size_t i = 0; i < 4; ++i) CHECK(juce::String(kOsVersions[i]).startsWith("3.87C-"));
+    CHECK(std::string(kOsVersions[4]) == "1.0C");
 }
 
 TEST(app_first_start) {
