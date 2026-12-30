@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: k2000-reborn-macos-intel
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
