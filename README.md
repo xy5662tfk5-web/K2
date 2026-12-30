@@ -31,6 +31,8 @@ editing are those of the real machine.
    - **Standalone app**: start `K2000 Reborn` from the unpacked folder.
    - **VST3**: copy the folder `K2000 Reborn.vst3` to `C:\Program Files\Common Files\VST3` (needs an administrator) or, on
      Linux, to `~/.vst3`. Then let your DAW scan for plugins.
+   - **macOS AU**: copy `K2000 Reborn.component` to `~/Library/Audio/Plug-Ins/Components/`; macOS VST3 goes to
+     `~/Library/Audio/Plug-Ins/VST3/`.
 2. Put your ROM files in one folder. Their names don't matter.
 3. Press **Settings**, then **Choose the ROM folder**. A message names what is missing. The very first start sets up the
    memory and takes some seconds.
@@ -58,7 +60,7 @@ On macOS Monterey 12 or later, the AU, VST3 and Standalone formats are built:
     cmake -S . -B build-app -DCMAKE_BUILD_TYPE=Release -DK2_BUILD_APP=ON
     cmake --build build-app --parallel
 
-`tools/dist.ps1` (Windows), `tools/dist.sh` (Linux) and `tools/dist-mac.sh` (Apple Silicon) make the release archives.
+`tools/dist.ps1` (Windows), `tools/dist.sh` (Linux) and `tools/dist-mac.sh` (macOS Intel AU/VST3/Standalone for Monterey 12+) makes the release archive.
 
 ## Testing
 
