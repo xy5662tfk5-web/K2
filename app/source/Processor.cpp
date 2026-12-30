@@ -68,7 +68,7 @@ juce::String osText(const juce::String& os) {
 
 // Which setup ROM is used at the very first start: v1.2TS (the original base bank) first, then
 // K2VX v5.00, v1.0 and v6.0; OS v1.0C comes after all of them.
-constexpr const char* kSetupOrder[] = {"3.87C-1.2TS", "3.87C-VX", "3.87C-1.0", "3.87C-6.0"};
+constexpr const char* kSetupOrder[] = {kDefault387Os, "3.87C-VX", "3.87C-1.0", "3.87C-6.0"};
 
 juce::String preferredOs(const juce::StringArray& available) {
     for (const char* os : kSetupOrder)
