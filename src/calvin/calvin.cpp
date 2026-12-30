@@ -80,7 +80,9 @@ void Calvin::begin(Voice& v, const uint16_t* reg) {
     v.end = address(2) - base;
     v.loop = address(4) - base;
     v.mode = reg[11] >> 1 & 3;
-    v.sounding = v.end < size && std::min(v.loop, v.start) >= 0 && std::max(v.loop, v.start) <= v.end && (v.mode != 1 || v.start >= v.loop);
+    v.sounding = v.end < size && std::min(v.loop, v.start) >= 0 && v.loop <= v.end;
+    // Backwards, the start may lie above the end: some drums of setup ROM v6.0 play once down to a loop of a single word.
+    v.sounding = v.sounding && (v.mode == 1 ? v.start >= v.loop && v.start < size && v.start <= v.loop + v.end : v.start <= v.end);
     if (v.mode == 1) {  // down from the start to the loop point, then again from the end
         v.mirror = v.loop + v.end;
         v.start = v.mirror - v.start;

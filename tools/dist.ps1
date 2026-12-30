@@ -13,6 +13,9 @@ $version = [regex]::Match((Get-Content app\CMakeLists.txt -Raw), 'VERSION (\d+\.
 $config = @('-S', '.', '-B', 'build-dist', '-G', 'Visual Studio 17 2022', '-A', 'x64', '-DK2_BUILD_APP=ON',
             '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded', "-DK2_ASIO_SDK_DIR=$AsioSdk")
 if ($JuceSource) { $config += "-DFETCHCONTENT_SOURCE_DIR_JUCE=$JuceSource" }
+# JUCE doesn't make this again for a new version: the files would keep the old one in their properties.
+$rc = 'build-dist\app\K2000Reborn_artefacts\JuceLibraryCode\K2000Reborn_resources.rc'
+if (Test-Path -LiteralPath $rc) { Remove-Item -LiteralPath $rc }
 & cmake @config
 if ($LASTEXITCODE) { throw 'configure failed' }
 & cmake --build build-dist --config Release --target K2000Reborn_Standalone K2000Reborn_VST3 -- '-m' '-v:m' '-nologo'

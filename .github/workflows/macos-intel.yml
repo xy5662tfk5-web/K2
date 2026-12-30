@@ -1,4 +1,4 @@
-name: macOS Intel AU
+name: macOS Intel AU, VST3 and Standalone
 
 on:
   push:
@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  build-intel-au:
-    name: Build and validate AU (x86_64 / Monterey)
+  build-intel:
+    name: Build and validate x86_64 bundles (Monterey 12+)
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -46,33 +46,31 @@ jobs:
           test -d "$AU_BUNDLE"
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
           ditto "$AU_BUNDLE" "$HOME/Library/Audio/Plug-Ins/Components/K2000 Reborn.component"
-          # Refresh the Core Audio component registry after installing a new AU bundle.
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 2
-          # auval arguments are TYPE, SUBTYPE (PLUGIN_CODE), MANUFACTURER (PLUGIN_MANUFACTURER_CODE).
           /usr/bin/auval -al | tee "$RUNNER_TEMP/au-components.txt"
           grep -F "aumu K2rb K2re" "$RUNNER_TEMP/au-components.txt"
           /usr/bin/auval -v aumu K2rb K2re
 
-      - name: Package AU
+      - name: Package AU, VST3 and Standalone
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent \
+          ditto -c -k --norsrc --noextattr --keepParent \
             "build-mac/app/K2000Reborn_artefacts/Release/AU/K2000 Reborn.component" \
             "dist/K2000-Reborn-AU-Intel.zip"
-          ditto -c -k --sequesterRsrc --keepParent \
+          ditto -c -k --norsrc --noextattr --keepParent \
             "build-mac/app/K2000Reborn_artefacts/Release/VST3/K2000 Reborn.vst3" \
             "dist/K2000-Reborn-VST3-Intel.zip"
-          ditto -c -k --sequesterRsrc --keepParent \
+          ditto -c -k --norsrc --noextattr --keepParent \
             "build-mac/app/K2000Reborn_artefacts/Release/Standalone/K2000 Reborn.app" \
             "dist/K2000-Reborn-Standalone-Intel.zip"
 
       - name: Upload downloadable builds
         uses: actions/upload-artifact@v4
         with:
-          name: K2000-Reborn-macOS-Intel
+          name: K2000-Reborn-v1.2.1-macOS-Intel-AU-VST3-Standalone
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 30

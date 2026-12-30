@@ -39,7 +39,7 @@ private:
         juce::StringArray paths;  // as the project has them, which may be from another system
         bool loose = false;
         juce::String text, problem;
-        std::shared_ptr<void> lock;  // Linux: of the file, against a second writer
+        std::shared_ptr<void> lock;  // Linux and macOS: of the file, against a second writer
         std::unique_ptr<juce::InputStream> in;
         std::unique_ptr<juce::FileOutputStream> out;  // null: read only
         k2::app::Layout layout;

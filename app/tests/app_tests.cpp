@@ -9,11 +9,35 @@
 
 #include "Panel.h"
 #include "Processor.h"
+#include "app/rom_id.h"
 #include "check.h"
 #include "k2_firmware.h"
 #include "sample_file.h"
 
 namespace {
+
+constexpr const char* kNew = "3.87C-1.2TS";
+
+// Which ROM a file is, whatever its name; empty: none.
+juce::String romIn(const juce::File& file) {
+    const char* name = k2::app::romName(readFile(file.getFullPathName().toStdString()));
+    return name ? name : "";
+}
+
+// Both OS versions with setup ROM v1.2TS; the other setup ROMs have tests of their own.
+const juce::File& bothRoms() {
+    static const struct Copy {
+        const juce::File dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("k2_app_roms_" + juce::Uuid().toString());
+        Copy() {
+            dir.createDirectory();
+            for (const auto& r : juce::File(K2_ROM_DIR).findChildFiles(juce::File::findFiles, false))
+                if (const auto n = romIn(r); !n.startsWith("su1") && !n.startsWith("su6") && !n.startsWith("suvx") && !n.startsWith("rm"))
+                    r.copyFileTo(dir.getChildFile(r.getFileName()));  // by content: they can have any name
+        }
+        ~Copy() { dir.deleteRecursively(); }
+    } copy;
+    return copy.dir;
+}
 
 // A fresh settings folder, thrown away at the end. ready: with the ROM folder chosen and factory memory made.
 struct Folder {
@@ -26,12 +50,12 @@ struct Folder {
         setenv("K2_SETTINGS_DIR", dir.getFullPathName().toRawUTF8(), 1);
 #endif
         if (!ready) return;
-        dir.getChildFile("settings.xml").replaceWithText("<PROPERTIES><VALUE name=\"romFolder\" val=\"" + juce::File(K2_ROM_DIR).getFullPathName() + "\"/></PROPERTIES>");
+        dir.getChildFile("settings.xml").replaceWithText("<PROPERTIES><VALUE name=\"romFolder\" val=\"" + bothRoms().getFullPathName() + "\"/></PROPERTIES>");
         factories();
     }
     void factories() {
         dir.getChildFile("factory-1.0C.nv").replaceWithData(savedRam().data(), savedRam().size());
-        dir.getChildFile("factory-3.87C.nv").replaceWithData(savedRam387().data(), savedRam387().size());
+        dir.getChildFile("factory-3.87C-1.2TS.nv").replaceWithData(savedRam387().data(), savedRam387().size());
     }
     ~Folder() { dir.deleteRecursively(); }
     juce::File dir;
@@ -117,7 +141,7 @@ namespace {
 juce::File romsOf(const Folder& f, const juce::String& os) {
     const auto dir = f.dir.getChildFile("roms " + os);
     dir.createDirectory();
-    for (const auto& r : juce::File(K2_ROM_DIR).findChildFiles(juce::File::findFiles, false))
+    for (const auto& r : bothRoms().findChildFiles(juce::File::findFiles, false))
         if (!r.getFileName().startsWith(os == "1.0C" ? "eng387" : "eng_")) r.copyFileTo(dir.getChildFile(r.getFileName()));
     return dir;
 }
@@ -237,29 +261,16 @@ TEST(app_first_start) {
     CHECK(loudest(play(p, 5, {{0, note(true)}})) == 0);
     juce::String err;
     CHECK(!p.setRomFolder(f.dir, err) && err.contains("eng_hi") && err.contains("fx"));
-    CHECK(p.setRomFolder(juce::File(K2_ROM_DIR), err));
+    CHECK(p.setRomFolder(bothRoms(), err));
     CHECK(juce::Time::getMillisecondCounter() - t < 1000);
     CHECK(p.message().contains("First start"));
     CHECK(waitUntil([&] { return started(p); }, 30000));
-    CHECK(p.message().isEmpty() && p.os() == "3.87C");
-    CHECK(f.dir.getChildFile("factory-3.87C.nv").getSize() == 0x102000);
+    CHECK(p.message().isEmpty() && f.dir.getChildFile("factory-3.87C-1.2TS.nv").getSize() == 0x102000);
     CHECK(loudest(play(p, 50, {{0, note(true)}})) > .003f);
     t = juce::Time::getMillisecondCounter();
     K2Processor again(false);
     again.prepareToPlay(44100, 512);
     CHECK(started(again) && juce::Time::getMillisecondCounter() - t < 2000);
-}
-
-TEST(app_requires_os_387_roms) {
-    if (noRoms()) return;
-    Folder f(false);
-    K2Processor p(false);
-    p.prepareToPlay(44100, 512);
-    const auto onlyV1 = romsOf(f, "1.0C");
-    juce::String err;
-    CHECK(!p.setRomFolder(onlyV1, err));
-    CHECK(err.contains("OS v3.87C is required") && err.contains("eng387_hi"));
-    CHECK(!started(p));
 }
 
 TEST(app_rom_names_dont_matter) {
@@ -268,7 +279,7 @@ TEST(app_rom_names_dont_matter) {
     const auto roms = f.dir.getChildFile("some/where");
     roms.createDirectory();
     int n = 0;
-    for (const auto& r : juce::File(K2_ROM_DIR).findChildFiles(juce::File::findFiles, false)) r.copyFileTo(roms.getChildFile("x" + juce::String(++n)));
+    for (const auto& r : bothRoms().findChildFiles(juce::File::findFiles, false)) r.copyFileTo(roms.getChildFile("x" + juce::String(++n)));
     K2Processor p(false);
     juce::String err;
     CHECK(p.setRomFolder(roms.getParentDirectory(), err));
@@ -304,7 +315,7 @@ TEST(app_state_that_cannot_be_used) {  // saved again, the memory is the same, l
     a.prepareToPlay(48000, 480);
     play(a, 150, {{0, juce::MidiMessage::programChange(1, 84)}});
     const auto good = stateOf(a);
-    CHECK(memoryIn(good).startsWith("3.87C:") && memoryIn(good).length() > 1000);
+    CHECK(memoryIn(good).startsWith("3.87C-1.2TS:") && memoryIn(good).length() > 1000);
     {
         Folder empty(false);
         K2Processor b(false);
@@ -314,7 +325,7 @@ TEST(app_state_that_cannot_be_used) {  // saved again, the memory is the same, l
         b.prepareToPlay(48000, 480);
         CHECK(memoryIn(stateOf(b)) == memoryIn(good));
         juce::String err;
-        CHECK(b.setRomFolder(juce::File(K2_ROM_DIR), err));  // now the project's memory is used, not the factory's
+        CHECK(b.setRomFolder(bothRoms(), err));  // now the project's memory is used, not the factory's
         CHECK(waitUntil([&] { return started(b); }, 30000));
         play(b, 10);
         CHECK(b.message().isEmpty() && std::atoi(chosen(b).c_str()) == 84);
@@ -459,7 +470,7 @@ TEST(app_daw_clock) {
 TEST(app_memory_file) {
     if (noRoms()) return;
     Folder f;
-    const auto file = f.dir.getChildFile("memory-3.87C.nv");
+    const auto file = f.dir.getChildFile("memory-3.87C-1.2TS.nv");
     {
         K2Processor p(true);
         p.prepareToPlay(48000, 480);
@@ -481,20 +492,20 @@ TEST(app_memory_file) {
         p.prepareToPlay(48000, 480);
         CHECK(started(p) && p.message().contains(".old"));
     }
-    CHECK(f.dir.getChildFile("memory-3.87C.nv.old").loadFileAsString() == "short" && file.getSize() == 0x102000);
+    CHECK(f.dir.getChildFile("memory-3.87C-1.2TS.nv.old").loadFileAsString() == "short" && file.getSize() == 0x102000);
 }
 
 TEST(app_memory_file_bad_with_samples) {  // the samples that belong to it are kept with it
     if (noRoms()) return;
     Folder f;
-    f.dir.getChildFile("memory-3.87C.nv").replaceWithText("short");
-    f.dir.getChildFile("samples-3.87C.nv").replaceWithText("the user's own samples");
+    f.dir.getChildFile("memory-3.87C-1.2TS.nv").replaceWithText("short");
+    f.dir.getChildFile("samples-3.87C-1.2TS.nv").replaceWithText("the user's own samples");
     {
         K2Processor p(true);
         p.prepareToPlay(48000, 480);
         CHECK(started(p) && p.message().contains(".old"));
     }
-    CHECK(f.dir.getChildFile("samples-3.87C.nv.old").loadFileAsString() == "the user's own samples");
+    CHECK(f.dir.getChildFile("samples-3.87C-1.2TS.nv.old").loadFileAsString() == "the user's own samples");
 }
 
 TEST(app_erase_without_factory_file) {  // it is made again first; meanwhile the old memory must not be saved once more
@@ -505,7 +516,7 @@ TEST(app_erase_without_factory_file) {  // it is made again first; meanwhile the
         p.prepareToPlay(48000, 480);
         play(p, 150, {{0, juce::MidiMessage::programChange(1, 84)}});
     }
-    f.dir.getChildFile("factory-3.87C.nv").deleteFile();
+    f.dir.getChildFile("factory-3.87C-1.2TS.nv").deleteFile();
     K2Processor p(true);
     p.prepareToPlay(48000, 480);
     CHECK_EQ(std::atoi(chosen(p).c_str()), 84);
@@ -525,7 +536,7 @@ TEST(app_folder_chosen_in_another_instance) {
     b.timerCallback();
     CHECK(!started(a) && !started(b));
     juce::String err;
-    CHECK(a.setRomFolder(juce::File(K2_ROM_DIR), err));
+    CHECK(a.setRomFolder(bothRoms(), err));
     b.timerCallback();
     CHECK(started(b) && b.message().isEmpty());
 }
@@ -539,7 +550,7 @@ TEST(app_never_goes_to_sleep) {  // the machine runs, and its panel works, witho
 TEST(app_second_window) {
     if (noRoms()) return;
     Folder f;
-    const auto file = f.dir.getChildFile("memory-3.87C.nv");
+    const auto file = f.dir.getChildFile("memory-3.87C-1.2TS.nv");
     std::string first, second;
     {
         K2Processor p(true);
@@ -568,7 +579,7 @@ TEST(app_second_window) {
 TEST(app_memory_file_in_use) {  // by a backup program, say: it is not touched
     if (noRoms()) return;
     Folder f;
-    const auto file = f.dir.getChildFile("memory-3.87C.nv");
+    const auto file = f.dir.getChildFile("memory-3.87C-1.2TS.nv");
     auto mine = savedRam387();
     mine[100] ^= 0xFF;
     file.replaceWithData(mine.data(), mine.size());
@@ -590,7 +601,7 @@ TEST(app_memory_file_in_use) {  // by a backup program, say: it is not touched
 TEST(app_first_start_everything_wrong) {  // unreadable project memory arrives while the factory's is made, and that can't be saved
     if (noRoms()) return;
     Folder f;
-    const auto factory = f.dir.getChildFile("factory-3.87C.nv");
+    const auto factory = f.dir.getChildFile("factory-3.87C-1.2TS.nv");
     factory.deleteFile();
     factory.getChildFile("in the way").create();
     K2Processor p(false);
@@ -598,13 +609,13 @@ TEST(app_first_start_everything_wrong) {  // unreadable project memory arrives w
     CHECK(p.message().contains("First start"));
     juce::XmlElement xml("K2000Reborn");
     auto* m = xml.createNewChildElement("MEMORY");
-    m->setAttribute("os", "3.87C");
+    m->setAttribute("os", kNew);
     m->addTextElement("nonsense");
     juce::MemoryBlock state;
     juce::AudioProcessor::copyXmlToBinary(xml, state);
     load(p, state);
     CHECK(waitUntil([&] { return started(p); }, 30000));
-    CHECK(p.message().contains("damaged") && memoryIn(stateOf(p)) == "3.87C:nonsense");
+    CHECK(p.message().contains("damaged") && memoryIn(stateOf(p)) == "3.87C-1.2TS:nonsense");
 }
 
 TEST(app_vst3_loads) {
@@ -769,6 +780,29 @@ TEST(app_panel_buttons) {
         for (const auto& b : Panel::items()) CHECK(&a == &b || !a.area().intersects(b.area()));
 }
 
+TEST(app_panel_indigo) {  // chosen on the settings page, seen at once, and remembered
+    Folder f(false);
+    K2Processor p(false);
+    const auto click = [](Panel& panel, const char* text) {
+        for (auto* c : panel.settingsPage().getChildren())
+            if (auto* b = dynamic_cast<juce::TextButton*>(c); b && b->getButtonText() == text) return b->onClick(), panel.timerCallback(), true;
+        return false;
+    };
+    const auto isIndigo = [](Panel& panel) {  // the case, below the panel and left of the volume
+        const auto c = painted(panel).getPixelAt(4, 400);
+        return c.getBlue() > c.getRed() + 40 && c.getBlue() > c.getGreen() + 40;
+    };
+    {
+        Panel panel(p);
+        CHECK(!isIndigo(panel));
+        CHECK(click(panel, "Indigo") && isIndigo(panel));
+    }
+    K2Processor other(false);
+    Panel again(other);
+    CHECK(isIndigo(again));
+    CHECK(click(again, "Black") && !isIndigo(again));
+}
+
 TEST(app_panel_arrows) {  // hollow for Chan/Bank, filled for the cursor, as on the real one
     Folder f(false);
     K2Processor p(false);
@@ -877,7 +911,11 @@ TEST(app_panel_controls) {
     notch.deltaY = -.47f;
     panel.mouseWheelMove(m.event(Panel::display().getCentre(), false), notch);
     panel.mouseWheelMove(m.event(middle("enter"), false), notch);
-    CHECK(m.take() == (Sent{{1, 0, 1}, {1, 0, -1}}));
+    CHECK(m.take() == (Sent{{1, 0, -1}, {1, 0, 1}}));  // up goes back, as in any list
+    notch.isSmooth = true;
+    notch.deltaY = -.1f;
+    panel.mouseWheelMove(m.event(centre, false), notch);
+    CHECK(m.take() == (Sent{{1, 0, 1}}));
     int clicks = 0;
     m.down(centre.getPointOnCircumference(30, 3));  // over the point where angles jump
     for (int i = 1; i <= 36; ++i) {
@@ -1006,6 +1044,19 @@ TEST(app_panel_screen) {
         juce::PNGImageFormat().writeImageToStream(painted(panel), png);
         dir.getChildFile("panel-" + juce::String(percent) + ".png").replaceWithData(png.getData(), png.getDataSize());
     }
+    for (bool hidden : {false, true}) {  // the same in indigo, and without the keyboard
+        p.settings().setValue("indigo", true);
+        p.settings().setValue("hideKeyboard", hidden);
+        Panel other(p);
+        juce::MemoryOutputStream png;
+        juce::PNGImageFormat().writeImageToStream(painted(other), png);
+        dir.getChildFile(hidden ? "indigo-hidden.png" : "indigo.png").replaceWithData(png.getData(), png.getDataSize());
+        other.settingsPage().open();
+        juce::MemoryOutputStream page;
+        juce::PNGImageFormat().writeImageToStream(painted(other), page);
+        dir.getChildFile("indigo-settings.png").replaceWithData(page.getData(), page.getDataSize());
+        p.settings().setValue("indigo", false);
+    }
     float level[2];
     for (int i : {0, 1}) {
         p.withEngine([&](k2::app::Engine& e) { for (int b : {0xB1, 0x00, i ? 0x60 : 0x20}) e.machine().scanner.fromOs(uint8_t(b)); });
@@ -1070,7 +1121,7 @@ TEST(app_thunder) {  // 129 PressForThunder! of v3.87C: the panel's pressure bri
     for (int pressed : {0, 1}) {
         K2Processor p(false);
         p.prepareToPlay(48000, 480);
-        CHECK(p.os() == "3.87C");
+        CHECK(p.os() == kNew);
         play(p, 50, {{0, juce::MidiMessage::controllerEvent(1, 0, 1)}, {0, juce::MidiMessage::controllerEvent(1, 32, 1)}, {1, juce::MidiMessage::programChange(1, 29)}});
         set(p, "pressure", float(pressed));
         const auto all = play(p, 300, {{0, note(true, 48)}});
@@ -1127,6 +1178,50 @@ TEST(app_panel_messages) {
     CHECK(panel.settingsPage().isVisible());
 }
 
+TEST(app_panel_without_keyboard) {  // like the rack module: the drives move up under the buttons
+    Folder f(false);
+    K2Processor p(false);
+    {
+        Panel panel(p);
+        Mouse m(panel);
+        const auto whole = painted(panel);
+        const auto press = [&](const char* id) { m.down(middle(id)); m.up(); };
+        press("hideKeyboard");
+        CHECK(panel.getWidth() == 1200 && panel.getHeight() == 348);
+        const auto image = painted(panel);
+        int wrong = 0;
+        const auto differs = [&](int x, int y, int from) {  // more than by the rounding of an edge
+            return std::abs(image.getPixelAt(x, y).getBrightness() - whole.getPixelAt(x, from).getBrightness()) > .01f;
+        };
+        for (int x = 0; x < 1200; ++x) {
+            for (int y = 0; y < 309; ++y) wrong += differs(x, y, y);
+            if (x > 340 && x < 1180)  // right of it the window has its resize corner
+                for (int y = 314; y < 348; ++y) wrong += differs(x, y, y + 212);
+        }
+        CHECK_EQ(wrong, 0);
+        m.take();
+        m.down({350, 344});  // where a key was
+        m.up();
+        CHECK(m.take().empty());
+        press("enter");
+        CHECK_EQ(m.take().size(), size_t(2));
+        const auto slot = middle("scsi0");
+        panel.filesDropped({write(f, "disk.img", std::vector<uint8_t>(1 << 20)).getFullPathName()}, int(slot.x), int(slot.y) - 212);
+        CHECK(p.drives().text(k2::Drive::Scsi0).isNotEmpty());
+        press("settings");  // needs the whole height
+        CHECK_EQ(panel.getHeight(), 560);
+        panel.settingsPage().setVisible(false);
+        CHECK_EQ(panel.getHeight(), 348);
+        panel.setSize(900, 261);
+    }
+    Panel again(p);
+    CHECK(again.getWidth() == 900 && again.getHeight() == 261);
+    Mouse m(again);
+    m.down(middle("hideKeyboard"));
+    m.up();
+    CHECK(again.getWidth() == 900 && again.getHeight() == 420);
+}
+
 TEST(app_panel_remembers_its_size) {
     Folder f(false);
     K2Processor p(false);
@@ -1145,7 +1240,7 @@ TEST(app_old_project) {
         useRoms(f, romsOf(f, "1.0C"));
         K2Processor p(false);
         p.prepareToPlay(48000, 480);
-        CHECK(p.os() == "1.0C" && p.hasOs("1.0C") && !p.hasOs("3.87C"));
+        CHECK(p.os() == "1.0C" && p.hasOs("1.0C") && !p.hasOs(kNew));
         play(p, 150, {{0, juce::MidiMessage::programChange(1, 84)}});
         program = chosen(p);
         const auto now = stateOf(p);
@@ -1158,7 +1253,7 @@ TEST(app_old_project) {
         CHECK(!xml->getChildByName("SAMPLES"));
         juce::AudioProcessor::copyXmlToBinary(*xml, old);
     }
-    useRoms(f, juce::File(K2_ROM_DIR));  // both versions
+    useRoms(f, bothRoms());  // both versions
     {
         K2Processor p(false);
         load(p, old);
@@ -1166,12 +1261,12 @@ TEST(app_old_project) {
         CHECK(p.os() == "1.0C" && p.message().isEmpty() && chosen(p) == program && get(p, "volume") == 1 && get(p, "boost") == 0);
         CHECK(memoryIn(stateOf(p)).startsWith("1.0C:"));
     }
-    useRoms(f, romsOf(f, "3.87C"));  // its version is missing
+    useRoms(f, romsOf(f, kNew));  // its version is missing
     {
         K2Processor p(false);
         load(p, old);
         p.prepareToPlay(48000, 480);
-        CHECK(p.os() == "3.87C" && p.message().contains("OS 1.0C") && p.message().contains("stays in the project"));
+        CHECK(p.os() == kNew && p.message().contains("OS 1.0C") && p.message().contains("stays in the project"));
         play(p, 50);
         CHECK(memoryIn(stateOf(p)) == memoryIn(old));
     }
@@ -1180,7 +1275,7 @@ TEST(app_old_project) {
 TEST(app_os_choice) {
     if (noRoms()) return;
     Folder f;
-    for (const char* os : {"1.0C", "3.87C"}) {
+    for (const char* os : {"1.0C", kNew}) {
         useRoms(f, romsOf(f, os));
         K2Processor p(false);
         p.prepareToPlay(48000, 480);
@@ -1195,22 +1290,22 @@ TEST(app_os_choice) {
         CHECK(!p.setRomFolder(none, err));
         CHECK(err.contains("fx") && err.contains("eng387_hi, eng387_lo (for OS v3.87C) or eng_hi (for OS v1.0C)"));
     }
-    useRoms(f, juce::File(K2_ROM_DIR));
+    useRoms(f, bothRoms());
     // The standalone app of stage 4 leaves memory-1.0C.nv behind.
     auto mine = savedRam();
     write(f, "memory-1.0C.nv", mine);
     {
         K2Processor p(true);
         p.prepareToPlay(48000, 480);
-        CHECK(p.os() == "3.87C");
+        CHECK(p.os() == kNew);
         play(p, 150, {{0, juce::MidiMessage::programChange(1, 84)}});
         const auto newer = chosen(p);
         p.setOs("1.0C");
         CHECK(p.os() == "1.0C" && std::atoi(chosen(p).c_str()) == 1);
         play(p, 150, {{0, juce::MidiMessage::programChange(1, 5)}});
         const auto older = chosen(p);
-        p.setOs("3.87C");
-        CHECK(p.os() == "3.87C" && chosen(p) == newer);
+        p.setOs(kNew);
+        CHECK(p.os() == kNew && chosen(p) == newer);
         p.setOs("1.0C");
         CHECK(chosen(p) == older && p.message().isEmpty());
     }
@@ -1221,11 +1316,11 @@ TEST(app_os_choice) {
     }
     K2Processor p(false);  // but not for new plugins; and their projects keep both memories
     p.prepareToPlay(48000, 480);
-    CHECK(p.os() == "3.87C");
+    CHECK(p.os() == kNew);
     play(p, 150, {{0, juce::MidiMessage::programChange(1, 84)}});
     p.setOs("1.0C");
     CHECK(p.os() == "1.0C" && memoryIn(stateOf(p)).startsWith("1.0C:"));
-    p.setOs("3.87C");
+    p.setOs(kNew);
     CHECK_EQ(std::atoi(chosen(p).c_str()), 84);
     p.setOs("1.0C");
     play(p, 150, {{0, juce::MidiMessage::programChange(1, 7)}});
@@ -1233,8 +1328,8 @@ TEST(app_os_choice) {
     load(q, stateOf(p));
     q.prepareToPlay(48000, 480);
     CHECK(q.os() == "1.0C" && std::atoi(chosen(q).c_str()) == 7 && q.message().isEmpty());
-    q.setOs("3.87C");
-    CHECK(q.os() == "3.87C" && std::atoi(chosen(q).c_str()) == 84);
+    q.setOs(kNew);
+    CHECK(q.os() == kNew && std::atoi(chosen(q).c_str()) == 84);
 }
 
 // One version is enough. The K2000s of v1.0C had no setup ROMs, so it must not ask for them; v3.87C has its programs there.
@@ -1242,13 +1337,13 @@ TEST(app_one_version) {
     if (noRoms()) return;
     Folder f;
     juce::String err;
-    const auto older = romsOf(f, "1.0C"), newer = romsOf(f, "3.87C");
+    const auto older = romsOf(f, "1.0C"), newer = romsOf(f, kNew);
     {
         useRoms(f, newer);
         K2Processor p(false);
         p.prepareToPlay(48000, 480);
-        CHECK(p.os() == "3.87C" && p.addForOther() == "To use OS v1.0C as well, add eng_hi, eng_lo.");
-        CHECK(p.setRomFolder(juce::File(K2_ROM_DIR), err) && p.addForOther().isEmpty());
+        CHECK(p.os() == kNew && p.addForOther() == "To use OS v1.0C as well, add eng_hi, eng_lo.");
+        CHECK(p.setRomFolder(bothRoms(), err) && p.addForOther().isEmpty());
     }
     for (const auto& dir : {older, newer}) dir.getChildFile("su_lo.bin").deleteFile();
     f.dir.getChildFile("factory-1.0C.nv").deleteFile();
@@ -1263,24 +1358,202 @@ TEST(app_one_version) {
     CHECK_EQ(std::atoi(chosen(p).c_str()), 84);
 }
 
+// Every setup ROM is a choice with a memory of its own. A dump read as a larger chip works too.
+TEST(app_setup_roms) {
+    const juce::File roms(K2_ROM_DIR);
+    for (const char* name : {"eng387_hi", "su_hi", "su6_hi", "su6_lo", "su1_hi", "su1_lo", "suvx_hi", "suvx_lo", "rm1_1", "rm2_1"})
+        if (!roms.getChildFile(juce::String(name) + ".bin").existsAsFile()) return std::puts("  skip: not all setup ROMs"), void();
+    Folder f;
+    const auto dir = f.dir.getChildFile("all");
+    roms.copyDirectoryTo(dir);
+    auto font = readFile((dir.getFullPathName() + "/lcd_font.bin").toStdString());
+    const auto once = font;
+    font.insert(font.end(), once.begin(), once.end());
+    CHECK_EQ(font.size(), size_t(2048));
+    dir.getChildFile("lcd_font.bin").replaceWithData(font.data(), font.size());
+    useRoms(f, dir);
+    const auto choose = [](K2Processor& p, int n) { play(p, 150, {{0, juce::MidiMessage::programChange(1, n)}}); };
+    const auto number = [](K2Processor& p) { return std::atoi(chosen(p).c_str()); };
+    const std::pair<const char*, const char*> first[] = {{"3.87C-1.0", "3rd World Order"}, {"3.87C-VX", "Acoustic Piano"}, {"3.87C-6.0", "Acoustic Piano"}, {kNew, "3rd World Order"}};
+    for (bool standalone : {true, false}) {
+        juce::MemoryBlock project;
+        {
+            K2Processor p(standalone);
+            p.prepareToPlay(48000, 480);
+            CHECK(waitUntil([&] { return started(p); }, 60000) && p.os() == kNew);  // v1.2TS is the default; until then no other can be chosen
+            CHECK(p.hasOs("1.0C") && p.addForOther().isEmpty());
+            int n = 10;
+            for (const auto& [os, name] : first) {
+                p.setOs(os);
+                CHECK(waitUntil([&] { return p.os() == os; }, 300000) && p.message().isEmpty());
+                CHECK(chosen(p).find(name) != std::string::npos);
+                choose(p, n++);
+            }
+            project = stateOf(p);
+        }
+        K2Processor q(standalone);
+        if (!standalone) load(q, project);
+        q.prepareToPlay(48000, 480);
+        CHECK(q.os() == kNew && number(q) == 13);
+        q.setOs("3.87C-6.0");
+        CHECK_EQ(number(q), 12);
+        q.setOs("3.87C-VX");
+        CHECK_EQ(number(q), 11);
+        q.setOs("3.87C-1.0");
+        CHECK_EQ(number(q), 10);
+    }
+    dir.getChildFile("su6_lo.bin").deleteFile();
+    K2Processor p(false);
+    p.prepareToPlay(48000, 480);
+    CHECK(p.addForOther() == "To use OS v3.87C with setup ROM v6.0 as well, add su6_lo.");
+}
+
+// Version 1.1.0 had one memory for v3.87C, whatever the setup ROM.
+TEST(app_memory_of_1_1_0) {
+    if (noRoms()) return;
+    Folder f;
+    juce::String err;
+    const auto number = [](K2Processor& p) { return std::atoi(chosen(p).c_str()); };
+    const auto choose = [](K2Processor& p, int n) { play(p, 150, {{0, juce::MidiMessage::programChange(1, n)}}); };
+    juce::MemoryBlock project;
+    std::vector<uint8_t> mine;
+    {
+        K2Processor p(false);
+        p.prepareToPlay(48000, 480);
+        choose(p, 84);
+        p.withEngine([&](k2::app::Engine& e) { mine = e.ram(); });
+        const auto now = stateOf(p);
+        const auto xml = juce::AudioProcessor::getXmlFromBinary(now.getData(), int(now.getSize()));
+        xml->getChildByName("MEMORY")->setAttribute("os", "3.87C");
+        juce::AudioProcessor::copyXmlToBinary(*xml, project);
+    }
+    {
+        K2Processor p(false);
+        load(p, project);
+        p.prepareToPlay(48000, 480);
+        CHECK(p.os() == kNew && number(p) == 84 && p.message().isEmpty() && memoryIn(stateOf(p)).startsWith("3.87C-1.2TS:"));
+    }
+    useRoms(f, romsOf(f, "1.0C"));  // no v3.87C at first
+    {
+        K2Processor p(false);
+        load(p, project);
+        p.prepareToPlay(48000, 480);
+        CHECK(p.os() == "1.0C" && p.message().contains("OS 3.87C, whose ROM files") && memoryIn(stateOf(p)) == memoryIn(project));
+        CHECK(p.setRomFolder(bothRoms(), err));
+        CHECK(p.os() == kNew && number(p) == 84 && p.message().isEmpty());
+    }
+    // The standalone's files: samples too, and the old ones stay as they are.
+    const auto old = write(f, "memory-3.87C.nv", mine), oldSamples = write(f, "samples-3.87C.nv", std::vector<uint8_t>(1000, 7));
+    const auto all = f.dir.getChildFile("all");
+    bothRoms().copyDirectoryTo(all);
+    f.dir.getChildFile("settings.xml").replaceWithText("<PROPERTIES><VALUE name=\"os\" val=\"3.87C\"/><VALUE name=\"romFolder\" val=\"" + all.getFullPathName() + "\"/></PROPERTIES>");
+    {
+        K2Processor p(true);
+        p.prepareToPlay(48000, 480);
+        CHECK(p.os() == kNew && number(p) == 84 && p.message().isEmpty());
+        p.withEngine([](k2::app::Engine& e) { CHECK_EQ(e.machine().samples()[499], 0x0707); });
+    }
+    CHECK(f.dir.getChildFile("memory-3.87C-1.2TS.nv").getSize() == 0x102000 && f.dir.getChildFile("samples-3.87C-1.2TS.nv").getSize() >= 1000);
+    CHECK(readFile(old.getFullPathName().toStdString()) == mine && oldSamples.getSize() == 1000);
+    // Another setup ROM comes: the memory stays with its own.
+    for (const char* name : {"suvx_hi.bin", "suvx_lo.bin"}) juce::File(K2_ROM_DIR).getChildFile(name).copyFileTo(all.getChildFile(name));
+    write(f, "factory-3.87C-VX.nv", savedRam387());
+    {
+        K2Processor p(true);
+        p.prepareToPlay(48000, 480);
+        CHECK(p.os() == kNew && number(p) == 84);
+        if (p.hasOs("3.87C-VX")) {
+            p.setOs("3.87C-VX");
+            CHECK(p.os() == "3.87C-VX" && number(p) == 1);
+            p.setOs(kNew);
+        }
+        p.eraseMemory();
+        CHECK_EQ(number(p), 1);
+    }
+    f.dir.getChildFile("memory-3.87C-1.2TS.nv").deleteFile();
+    K2Processor p(true);  // erased is erased
+    p.prepareToPlay(48000, 480);
+    CHECK(p.os() == kNew && number(p) == 1 && old.existsAsFile());
+}
+
+// v1.2TS is only for who has no memory yet: the others stay with the setup ROM that their version chose.
+TEST(app_update_keeps_the_setup_rom) {
+    if (noRoms()) return;
+    constexpr const char* kBefore = "3.87C-1.0";
+    Folder f;
+    const auto all = f.dir.getChildFile("all");
+    bothRoms().copyDirectoryTo(all);
+    int halves = 0;
+    for (const auto& r : juce::File(K2_ROM_DIR).findChildFiles(juce::File::findFiles, false))
+        if (romIn(r).startsWith("su1_")) halves += r.copyFileTo(all.getChildFile(r.getFileName()));
+    if (halves != 2) return std::puts("  skip: no setup ROM v1.0"), void();
+    useRoms(f, all);
+    const auto opens = [](K2Processor& p, const char* os, int program) {
+        p.prepareToPlay(48000, 480);
+        return waitUntil([&] { return started(p); }, 60000) && p.os() == os && std::atoi(chosen(p).c_str()) == program && p.message().isEmpty();
+    };
+    std::vector<uint8_t> mine;
+    juce::MemoryBlock project;
+    {
+        K2Processor p(false);
+        CHECK(opens(p, kNew, 1));
+        p.setOs(kBefore);
+        CHECK(waitUntil([&] { return p.os() == kBefore; }, 300000));
+        play(p, 150, {{0, juce::MidiMessage::programChange(1, 84)}});
+        p.withEngine([&](k2::app::Engine& e) { mine = e.ram(); });
+        const auto now = stateOf(p);
+        const auto xml = juce::AudioProcessor::getXmlFromBinary(now.getData(), int(now.getSize()));
+        while (auto* m = xml->getChildByName("MEMORY")) {
+            if (m->getStringAttribute("os") == kBefore) {
+                m->setAttribute("os", "3.87C");  // as 1.1.0 wrote it, and nothing else
+                break;
+            }
+            xml->removeChildElement(m, true);
+        }
+        juce::AudioProcessor::copyXmlToBinary(*xml, project);
+    }
+    {
+        K2Processor p(true);  // the very first start
+        CHECK(opens(p, kNew, 1));
+    }
+    {
+        write(f, "memory-3.87C-1.0.nv", mine);  // from 1.2.0; there is one for v1.2TS as well
+        K2Processor p(true), plugin(false);
+        CHECK(opens(p, kBefore, 84));
+        CHECK(opens(plugin, kNew, 1));
+        p.setOs(kNew);
+    }
+    {
+        K2Processor p(true);  // a choice counts more
+        CHECK(opens(p, kNew, 1));
+    }
+    for (const char* name : {"memory-3.87C-1.0.nv", "memory-3.87C-1.2TS.nv"}) f.dir.getChildFile(name).deleteFile();
+    useRoms(f, all);
+    write(f, "memory-3.87C.nv", mine);  // from 1.1.0
+    K2Processor plugin(false), p(true);
+    load(plugin, project);
+    CHECK(opens(plugin, kBefore, 84));
+    CHECK(opens(p, kBefore, 84));
+}
+
 // While the memory for one version is made, the other one is asked for, and that needs its own.
 TEST(app_first_start_changes_os) {
     if (noRoms()) return;
     Folder f;
-    for (const char* name : {"factory-1.0C.nv", "factory-3.87C.nv"}) f.dir.getChildFile(name).deleteFile();
+    for (const char* name : {"factory-1.0C.nv", "factory-3.87C-1.2TS.nv"}) f.dir.getChildFile(name).deleteFile();
     useRoms(f, romsOf(f, "1.0C"));
     K2Processor p(false);
     p.prepareToPlay(48000, 480);
     juce::String err;
-    CHECK(p.message().contains("First start") && p.setRomFolder(juce::File(K2_ROM_DIR), err));
-    CHECK(waitUntil([&] { return started(p); }, 300000) && p.os() == "3.87C" && p.message().isEmpty());
+    CHECK(p.message().contains("First start") && p.setRomFolder(bothRoms(), err));
+    CHECK(waitUntil([&] { return started(p); }, 300000) && p.os() == kNew && p.message().isEmpty());
 }
 
 TEST(app_rom_folder_changes) {  // while it runs: nothing is lost, and what is new can be chosen
     if (noRoms()) return;
     Folder f;
     juce::String err;
-    const juce::File all(K2_ROM_DIR), older = romsOf(f, "1.0C"), newer = romsOf(f, "3.87C");
+    const juce::File all(bothRoms()), older = romsOf(f, "1.0C"), newer = romsOf(f, kNew);
     const auto choose = [](K2Processor& p, int program) { play(p, 150, {{0, juce::MidiMessage::programChange(1, program)}}); };
     const auto number = [](K2Processor& p) { return std::atoi(chosen(p).c_str()); };
     useRoms(f, all);
@@ -1290,15 +1563,15 @@ TEST(app_rom_folder_changes) {  // while it runs: nothing is lost, and what is n
         choose(p, 84);
         CHECK(p.setRomFolder(newer, err) && !p.hasOs("1.0C"));
         p.setOs("1.0C");
-        CHECK(p.os() == "3.87C" && number(p) == 84);
+        CHECK(p.os() == kNew && number(p) == 84);
         CHECK(p.setRomFolder(older, err));
         p.restartMachine();  // the ROMs of the one running are gone
-        CHECK(p.os() == "3.87C" && number(p) == 84 && p.message().contains("eng387"));
+        CHECK(p.os() == kNew && number(p) == 84 && p.message().contains("eng387"));
         p.eraseMemory();
-        CHECK(p.os() == "3.87C" && number(p) == 84);
+        CHECK(p.os() == kNew && number(p) == 84);
         CHECK(p.setRomFolder(all, err));
         p.restartMachine();
-        CHECK(p.os() == "3.87C" && number(p) == 84 && p.message().isEmpty());
+        CHECK(p.os() == kNew && number(p) == 84 && p.message().isEmpty());
     }
     useRoms(f, older);
     juce::MemoryBlock project;
@@ -1307,17 +1580,17 @@ TEST(app_rom_folder_changes) {  // while it runs: nothing is lost, and what is n
         p.prepareToPlay(48000, 480);
         choose(p, 84);
         project = stateOf(p);
-        CHECK(p.setRomFolder(all, err) && p.hasOs("3.87C"));
+        CHECK(p.setRomFolder(all, err) && p.hasOs(kNew));
         p.restartMachine();
         CHECK(p.os() == "1.0C" && number(p) == 84);
-        p.setOs("3.87C");
-        CHECK(p.os() == "3.87C" && p.message().isEmpty());
+        p.setOs(kNew);
+        CHECK(p.os() == kNew && p.message().isEmpty());
     }
     useRoms(f, newer);
     K2Processor p(false);
     load(p, project);
     p.prepareToPlay(48000, 480);
-    CHECK(p.os() == "3.87C" && p.message().contains("1.0C"));
+    CHECK(p.os() == kNew && p.message().contains("1.0C"));
     choose(p, 3);
     CHECK(p.setRomFolder(all, err));  // what the message asks for
     CHECK(p.os() == "1.0C" && number(p) == 84 && p.message().isEmpty());
@@ -1326,8 +1599,8 @@ TEST(app_rom_folder_changes) {  // while it runs: nothing is lost, and what is n
     load(q, stateOf(p));
     q.prepareToPlay(48000, 480);
     CHECK(q.os() == "1.0C" && number(q) == 5 && q.message().isEmpty());
-    q.setOs("3.87C");
-    CHECK(q.os() == "3.87C" && number(q) == 3);
+    q.setOs(kNew);
+    CHECK(q.os() == kNew && number(q) == 3);
 }
 
 // The old version runs on while the other one's first memory is made, and its own must not end up under the new name.
@@ -1338,12 +1611,12 @@ TEST(app_os_first_start_while_running) {
     K2Processor p(true);
     p.prepareToPlay(48000, 480);
     p.setOs("1.0C");
-    CHECK(p.message().contains("First start") && p.os() == "3.87C");
+    CHECK(p.message().contains("First start") && p.os() == kNew);
     for (int i = 0; i < 30; ++i) p.timerCallback();  // a minute
     CHECK(!f.dir.getChildFile("memory-1.0C.nv").exists());
     CHECK(waitUntil([&] { return p.os() == "1.0C"; }, 300000) && p.message().isEmpty());
-    p.setOs("3.87C");
-    CHECK(p.os() == "3.87C" && f.dir.getChildFile("memory-1.0C.nv").getSize() == 0x42000);
+    p.setOs(kNew);
+    CHECK(p.os() == kNew && f.dir.getChildFile("memory-1.0C.nv").getSize() == 0x42000);
 }
 
 TEST(app_drives) {
@@ -1459,6 +1732,17 @@ TEST(app_cd) {
     CHECK(!p.drives().insert(k2::Drive::Floppy, f.dir.getChildFile("disc.iso"), err));
 }
 
+TEST(app_folder_from_a_mac) {  // what macOS adds to a folder is no K2000 file, and not worth a message
+    Folder f(false);
+    juce::String err;
+    Drives d([](k2::Drive) {});
+    const auto dir = f.dir.getChildFile("sounds");
+    dir.createDirectory();
+    for (const char* name : {"ONE.KRZ", "._ONE.KRZ", ".DS_Store"}) dir.getChildFile(name).replaceWithText("PRAM");
+    CHECK(d.insertFiles({dir}, err) && err.isEmpty());
+    CHECK(d.text(k2::Drive::Scsi1) == "ONE.KRZ");
+}
+
 TEST(app_cue_without_quotes) {
     Folder f(false);
     juce::String err;
@@ -1538,7 +1822,7 @@ TEST(app_anything_goes) {  // sound on one thread; mouse, disks, projects, sampl
                     case 0: p.drives().insertFiles({a}, err); break;
                     case 1: p.drives().eject(k2::Drive(dice(3)), err); break;
                     case 2: p.drives().createEmpty(k2::Drive(dice(3)), f.dir.getChildFile(juce::String(seed * 1000 + unsigned(i)) + ".img"), err); break;
-                    case 3: if (!dice(4)) p.setOs(kOsVersions[dice(2)]); break;
+                    case 3: if (!dice(4)) p.setOs(kOsVersions[dice(int(std::size(kOsVersions)))]); break;
                     case 4: if (!dice(4)) p.restartMachine(); break;
                     case 5: state = stateOf(p); break;
                     case 6: if (!dice(4)) load(p, state); break;
@@ -1651,10 +1935,10 @@ TEST(app_samples_in_project) {
         CHECK(std::abs(sound(p) / before - 1) < .02f && samplesIn(stateOf(p)) == packed);
         p.setOs("1.0C");
         CHECK(samplesIn(stateOf(p)).isEmpty());
-        p.setOs("3.87C");
+        p.setOs(kNew);
         CHECK(std::abs(sound(p) / before - 1) < .02f);
     }
-    CHECK_EQ(f.dir.getChildFile("samples-3.87C.nv").getSize() / 2, 40002);
+    CHECK_EQ(f.dir.getChildFile("samples-3.87C-1.2TS.nv").getSize() / 2, 40002);
     {
         K2Processor q(false);
         load(q, state);
@@ -1674,7 +1958,7 @@ TEST(app_samples_in_project) {
     K2Processor q(true);  // from the files
     q.prepareToPlay(48000, 480);
     CHECK(q.message().isEmpty() && std::abs(sound(q) / before - 1) < .02f);
-    const auto kept = f.dir.getChildFile("samples-3.87C.nv");
+    const auto kept = f.dir.getChildFile("samples-3.87C-1.2TS.nv");
     const auto time = kept.getLastModificationTime();
     juce::Thread::sleep(20);
     for (int i = 0; i < 30; ++i) q.timerCallback();

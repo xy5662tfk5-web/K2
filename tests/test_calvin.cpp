@@ -193,6 +193,12 @@ TEST(calvin_reverse) {
     p.start(0, 109, 100, 109, 0x8000, 3);
     const std::vector<int> heard = words(p, 25);
     for (int i = 0; i < 25; ++i) CHECK_EQ(heard[size_t(i)], 109 - i % 10);
+    p.start(0, 150, 100, 109, 0x8000, 3);  // from above its end: down to the loop point, then round the loop
+    const std::vector<int> above = words(p, 80);
+    for (int i = 0; i < 80; ++i) CHECK_EQ(above[size_t(i)], i <= 50 ? 150 - i : 109 - (i - 51) % 10);
+    p.start(0, 150, 100, 100, 0x8000, 3);  // once
+    const std::vector<int> once = words(p, 80);
+    for (int i = 0; i < 80; ++i) CHECK_EQ(once[size_t(i)], std::max(100, 150 - i));
 }
 
 TEST(calvin_noise) {
@@ -226,13 +232,18 @@ TEST(calvin_noise) {
 }
 
 TEST(calvin_bad_addresses) {
-    const uint32_t bad[][3] = {{0, 0, 1000}, {0, 500, 400}, {500, 0, 400}, {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF}, {0, 0, 0x80000000}};
+    const uint32_t bad[][3] = {{0, 0, 1000}, {0, 500, 400}, {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF}, {0, 0, 0x80000000}};
     for (int run : {1, 3, 5})
         for (const auto& b : bad) {
             Player p(std::vector<int16_t>(1000, 10000));
             p.start(0, b[0], b[1], b[2], 0xFFFF, run);
             CHECK_EQ(peak(p.play(0, 3000)), 0);
         }
+    for (const auto& [start, run] : {std::pair<uint32_t, int>{500, 1}, {500, 5}, {1000, 3}}) {  // above the end, forwards; and past the ROM
+        Player p(std::vector<int16_t>(1000, 10000));
+        p.start(0, start, 0, 400, 0xFFFF, run);
+        CHECK_EQ(peak(p.play(0, 3000)), 0);
+    }
     Player below(std::vector<int16_t>(1000, 10000));
     below.start(0, 0, 500, 999, 0xFFFF, 3);  // reverse from below its loop
     CHECK_EQ(peak(below.play(0, 3000)), 0);
@@ -256,6 +267,14 @@ TEST(calvin_past) {  // the last samples once more, in every direction of play, 
                 CHECK(std::equal(past.begin(), past.end(), all.end() - 300));
                 CHECK(p.play(3, 1)[0] != 0);
             }
+    for (int played : {500, 5000}) {  // backwards from above the end
+        Player p(rom);
+        p.start(3, 2500, 1900, 2000, 0x9123, 3);
+        const auto all = p.play(3, played);
+        std::vector<int32_t> past(300);
+        p.c.past(3, past.data(), 300);
+        CHECK(std::equal(past.begin(), past.end(), all.end() - 300));
+    }
     Player broken(rom);
     broken.start(0, 0, 2001, 2000, 0x8000);  // no loop at all: silent
     int32_t past[4] = {1, 1, 1, 1};

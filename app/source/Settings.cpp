@@ -23,7 +23,7 @@ SettingsPage::SettingsPage(K2Processor& p) : processor_(p) {
     close_.onClick = [this] { setVisible(false); };
     for (size_t i = 0; i < os_.size(); ++i) {
         addAndMakeVisible(os_[i]);
-        os_[i].setButtonText(juce::String("OS v") + kOsVersions[i]);
+        os_[i].setButtonText(std::array{"VP + ROM", "v1.0", "K2000 + ROM", "v6.0", "OS v1.0C"}[i]);
         os_[i].setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3f74b5));
         os_[i].onClick = [this, i] {
             processor_.setOs(kOsVersions[i]);
@@ -37,6 +37,16 @@ SettingsPage::SettingsPage(K2Processor& p) : processor_(p) {
             processor_.reloadSettings();
             s.setValue("darkDisplay", i > 0);
             showChoices();
+        };
+    }
+    for (size_t i = 0; i < colours_.size(); ++i) {
+        colours_[i].setButtonText(i ? "Indigo" : "Black");
+        colours_[i].onClick = [this, i] {
+            auto& s = processor_.settings();
+            processor_.reloadSettings();
+            s.setValue("indigo", i > 0);
+            showChoices();
+            repaint();
         };
     }
     auto* boost = processor_.params().getParameter("boost");
@@ -56,6 +66,7 @@ SettingsPage::SettingsPage(K2Processor& p) : processor_(p) {
         }
     };
     add(looks_);
+    add(colours_);
     add(boosts_);
 }
 
@@ -63,6 +74,7 @@ SettingsPage::~SettingsPage() { setLookAndFeel(nullptr); }
 
 void SettingsPage::showChoices() {
     for (size_t i = 0; i < looks_.size(); ++i) looks_[i].setToggleState(processor_.settings().getBoolValue("darkDisplay") == (i > 0), juce::dontSendNotification);
+    for (size_t i = 0; i < colours_.size(); ++i) colours_[i].setToggleState(processor_.settings().getBoolValue("indigo") == (i > 0), juce::dontSendNotification);
     const auto* boost = processor_.params().getRawParameterValue("boost");
     for (size_t i = 0; i < boosts_.size(); ++i) boosts_[i].setToggleState(juce::roundToInt(boost->load()) == int(i), juce::dontSendNotification);
 }
@@ -93,16 +105,17 @@ void SettingsPage::chooseFolder() {
 
 void SettingsPage::resized() {
     folder_.setBounds(80, 100, 220, 32);
-    for (size_t i = 0; i < os_.size(); ++i) os_[i].setBounds(80 + 115 * int(i), 210, 105, 32);
+    for (size_t i = 0; i < os_.size(); ++i) os_[i].setBounds(std::array{453, 387, 218, 321, 554}[i], 210, std::array{95, 60, 97, 60, 85}[i], 32);
     for (size_t i = 0; i < looks_.size(); ++i) looks_[i].setBounds(740 + 95 * int(i), 210, 85, 32);
     for (size_t i = 0; i < boosts_.size(); ++i) boosts_[i].setBounds(740 + 95 * int(i), 255, 85, 32);
-    restart_.setBounds(80, 255, 220, 32);
-    erase_.setBounds(80, 300, 220, 32);
+    for (size_t i = 0; i < colours_.size(); ++i) colours_[i].setBounds(740 + 95 * int(i), 318, 85, 32);
+    restart_.setBounds(80, 272, 220, 32);
+    erase_.setBounds(80, 312, 220, 32);
     close_.setBounds(1000, 490, 120, 32);
 }
 
 void SettingsPage::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xf8202328));
+    g.fillAll(juce::Colour(processor_.settings().getBoolValue("indigo") ? 0xf81f2446 : 0xf8202328));
     const auto line = [&](const juce::String& text, int x, int y, int size, juce::uint32 colour) {
         g.setColour(juce::Colour(colour));
         g.setFont(look_.letters->regular(float(size)));
@@ -111,15 +124,18 @@ void SettingsPage::paint(juce::Graphics& g) {
     const auto folder = processor_.romFolder();
     g.setColour(juce::Colour(0xfff2eddc));
     look_.letters->draw(g, "Settings", 80, 74, 28, false);
-    line(folder == juce::File() ? "OS v3.87C is required and starts by default. Its ROM file names do not matter; v1.0C remains an optional manual switch." : folder.getFullPathName(), 80, 142, 15, 0xfff2eddc);
+    line(folder == juce::File() ? "None chosen yet. The files of one OS version are enough, v3.87C or v1.0C; their names don't matter." : folder.getFullPathName(), 80, 142, 15, 0xfff2eddc);
     if (error_.isNotEmpty()) line(error_, 80, 170, 15, 0xffffc060);
     else line(processor_.addForOther(), 80, 170, 15, 0xfff2eddc);
-    line("Each version has its own memory.", 320, 219, 15, 0xfff2eddc);
-    line("Power off and on. The memory stays.", 320, 264, 15, 0xfff2eddc);
-    line("Back to the factory's memory.", 320, 309, 15, 0xfff2eddc);
-    line("Display", 640, 219, 15, 0xfff2eddc);
-    line("Level", 640, 264, 15, 0xfff2eddc);
+    line("OS v3.87C, setup ROM", 80, 219, 15, 0xfff2eddc);
+    line("Each of these five has its own memory.", 80, 248, 15, 0xfff2eddc);
+    line("Power off and on. The memory stays.", 320, 281, 15, 0xfff2eddc);
+    line("Back to the factory's memory.", 320, 321, 15, 0xfff2eddc);
+    line("Display", 660, 219, 15, 0xfff2eddc);
+    line("Level", 660, 264, 15, 0xfff2eddc);
     line("Of the mix. The peaks are held below full scale, except at 0 dB.", 740, 294, 15, 0xfff2eddc);
+    line("Color", 660, 327, 15, 0xfff2eddc);
+    line("Indigo as on the K2VX.", 940, 327, 15, 0xfff2eddc);
     line(processor_.isStandalone() ? "Audio and MIDI devices: the Options button at the top of the window. The memory is saved every minute and on closing."
                                    : "The K2000's memory and samples are saved in the DAW's project, and which disks are in the drives.", 80, 360, 15, 0xfff2eddc);
     line("On the panel: drag a held key downward to press it harder. A right click presses a button together with its neighbour (arrows, Chan/Bank, plus and minus, soft 1+2, 3+4, 5+6), "

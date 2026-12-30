@@ -1,4 +1,4 @@
-# K2000 Reborn: standalone, VST3, and (on macOS) Audio Unit. JUCE is not in the repository: configure with
+# K2000 Reborn: the standalone app and the VST3. JUCE is not in the repository: configure with
 # -DFETCHCONTENT_SOURCE_DIR_JUCE=<a JUCE 8.0.16-security folder>, else it is downloaded into the build folder.
 enable_language(C)
 include(FetchContent)
@@ -6,8 +6,8 @@ FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE 
   GIT_SHALLOW TRUE GIT_CONFIG core.longpaths=true)
 FetchContent_MakeAvailable(juce)
 
-# AU is a macOS-only format. Keep the original cross-platform formats elsewhere.
-set(K2_PLUGIN_FORMATS Standalone VST3)
+# AU is macOS-only; Standalone and VST3 stay available on all supported platforms.
+set(K2_PLUGIN_FORMATS ${K2_PLUGIN_FORMATS})
 if(APPLE)
   list(PREPEND K2_PLUGIN_FORMATS AU)
 endif()
@@ -15,13 +15,13 @@ endif()
 # Fixed for good: a DAW finds the plugin of a saved project by these.
 juce_add_plugin(K2000Reborn
   PRODUCT_NAME "K2000 Reborn"
-  VERSION 1.0.0
+  VERSION 1.2.1
   BUNDLE_ID com.k2000reborn.k2000reborn
   COMPANY_NAME "Anthony C. Bartman"
   COMPANY_COPYRIGHT "Copyright (C) 2026 Anthony C. Bartman. Licensed under AGPL-3.0."
   PLUGIN_MANUFACTURER_CODE K2re
   PLUGIN_CODE K2rb
-  FORMATS ${K2_PLUGIN_FORMATS}
+  FORMATS Standalone VST3
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT TRUE
@@ -32,7 +32,7 @@ juce_add_binary_data(k2_fonts HEADER_NAME Fonts.h NAMESPACE Fonts SOURCES resour
 set_target_properties(k2_fonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 set(K2_APP_SOURCES source/Processor.cpp source/Drives.cpp source/Panel.cpp source/Settings.cpp)
-set(K2_APP_DEFS K2_VERSION="1.0.0" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+set(K2_APP_DEFS K2_VERSION="1.2.1" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_sources(K2000Reborn PRIVATE ${K2_APP_SOURCES})
 target_compile_definitions(K2000Reborn PUBLIC ${K2_APP_DEFS})
 target_link_libraries(K2000Reborn PRIVATE k2_app k2_fonts juce::juce_audio_utils
@@ -46,7 +46,7 @@ if(WIN32 AND EXISTS "${K2_ASIO_SDK_DIR}/common/asio.h")
 endif()
 
 # Checks without a window; the last one loads the built VST3 through JUCE's plugin host.
-juce_add_console_app(k2_app_tests PRODUCT_NAME "k2_app_tests" VERSION 1.0.0)
+juce_add_console_app(k2_app_tests PRODUCT_NAME "k2_app_tests" VERSION 1.2.1)
 target_sources(k2_app_tests PRIVATE tests/app_tests.cpp ${K2_APP_SOURCES})
 target_include_directories(k2_app_tests PRIVATE source ../tests)
 target_compile_definitions(k2_app_tests PRIVATE ${K2_APP_DEFS} JUCE_PLUGINHOST_VST3=1 JucePlugin_Name="K2000 Reborn"

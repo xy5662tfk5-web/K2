@@ -203,6 +203,21 @@ TEST(fw387_reaches_program_page) {
     CHECK(ram[0] == ram[1]);
 }
 
+TEST(fw387_setup_6) {  // the factory programs of setup ROM v6.0
+    k2::Roms roms = loadRoms(K2_ROM_DIR, "3.87C");
+    roms.setupHi = readFile(std::string(K2_ROM_DIR) + "/su6_hi.bin");
+    roms.setupLo = readFile(std::string(K2_ROM_DIR) + "/su6_lo.bin");
+    if (roms.engHi.empty() || roms.setupHi.empty()) return std::puts("  skip: no setup ROM v6.0"), void();
+    std::string err;
+    auto m = k2::Machine::create(roms, err);
+    CHECK(m != nullptr);
+    if (!m) return;
+    m->powerOn();
+    CHECK(hardReset(*m));
+    CHECK(m->lcd.line(3).find("  1 Acoustic Piano") != std::string::npos);
+    CHECK(m->lcd.line(4).find("  2 Stage Piano") != std::string::npos);
+}
+
 TEST(fw387_options) {
     auto m = running("3.87C");
     if (!m) return;
