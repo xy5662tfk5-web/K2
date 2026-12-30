@@ -17,8 +17,9 @@
 #include "Drives.h"
 #include "app/host_clock.h"
 
-// v3.87C once for each setup ROM, in the order in which version 1.2.0 and older chose. Now v1.2TS is the default (Processor.cpp).
-inline constexpr const char* kOsVersions[] = {"3.87C-VX", "3.87C-1.0", "3.87C-1.2TS", "3.87C-6.0", "1.0C"};
+// The first four choices are OS v3.87C with different Setup ROMs. A clean install prefers v1.2TS.
+inline constexpr const char* kDefault387Os = "3.87C-1.2TS";
+inline constexpr const char* kOsVersions[] = {"3.87C-VX", "3.87C-1.0", kDefault387Os, "3.87C-6.0", "1.0C"};
 inline constexpr const char* kOldName = "3.87C";  // up to version 1.1.0, whatever the setup ROM: one memory for v3.87C
 
 class K2Processor : public juce::AudioProcessor, private juce::Timer {
