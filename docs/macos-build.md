@@ -20,6 +20,7 @@ The artifact contains three separate ZIP files:
 3. Restart Logic Pro or rescan Audio Units.
 4. Add **K2000 Reborn** as a software instrument.
 5. Open Settings and choose the folder containing your own K2000 ROM dumps.
+6. A clean first start selects **OS v3.87C with Setup ROM v1.2TS** when available. In Settings, choose **K2VX 5.00**, **v1.0**, **v1.2TS**, or **v6.0** for OS v3.87C, or **OS 1.0C** for the older firmware. Each choice has separate persistent memory.
 
 VST3 installs to `~/Library/Audio/Plug-Ins/VST3/` (or `/Library/Audio/Plug-Ins/VST3/` for all users). The Standalone app can be copied to Applications.
 
