@@ -23,7 +23,7 @@ SettingsPage::SettingsPage(K2Processor& p) : processor_(p) {
     close_.onClick = [this] { setVisible(false); };
     for (size_t i = 0; i < os_.size(); ++i) {
         addAndMakeVisible(os_[i]);
-        os_[i].setButtonText(std::array{"VP + ROM", "v1.0", "K2000 + ROM", "v6.0", "OS v1.0C"}[i]);
+        os_[i].setButtonText(std::array{"K2VX 5.00", "v1.0", "v1.2TS", "v6.0", "OS 1.0C"}[i]);
         os_[i].setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3f74b5));
         os_[i].onClick = [this, i] {
             processor_.setOs(kOsVersions[i]);
@@ -128,7 +128,7 @@ void SettingsPage::paint(juce::Graphics& g) {
     if (error_.isNotEmpty()) line(error_, 80, 170, 15, 0xffffc060);
     else line(processor_.addForOther(), 80, 170, 15, 0xfff2eddc);
     line("OS v3.87C, setup ROM", 80, 219, 15, 0xfff2eddc);
-    line("Each of these five has its own memory.", 80, 248, 15, 0xfff2eddc);
+    line("First four choices: OS v3.87C. Last choice: OS v1.0C. Each has its own memory.", 80, 248, 15, 0xfff2eddc);
     line("Power off and on. The memory stays.", 320, 281, 15, 0xfff2eddc);
     line("Back to the factory's memory.", 320, 321, 15, 0xfff2eddc);
     line("Display", 660, 219, 15, 0xfff2eddc);
