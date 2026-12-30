@@ -7,7 +7,7 @@ FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE 
 FetchContent_MakeAvailable(juce)
 
 # AU is macOS-only; Standalone and VST3 stay available on all supported platforms.
-set(K2_PLUGIN_FORMATS ${K2_PLUGIN_FORMATS})
+set(K2_PLUGIN_FORMATS Standalone VST3)
 if(APPLE)
   list(PREPEND K2_PLUGIN_FORMATS AU)
 endif()
@@ -21,7 +21,7 @@ juce_add_plugin(K2000Reborn
   COMPANY_COPYRIGHT "Copyright (C) 2026 Anthony C. Bartman. Licensed under AGPL-3.0."
   PLUGIN_MANUFACTURER_CODE K2re
   PLUGIN_CODE K2rb
-  FORMATS Standalone VST3
+  FORMATS ${K2_PLUGIN_FORMATS}
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT TRUE
