@@ -1,5 +1,8 @@
 #include "Processor.h"
 
+#include <algorithm>
+#include <cstring>
+
 #include "Panel.h"
 #include "app/rom_id.h"
 
@@ -23,16 +26,29 @@ bool save(const juce::File& file, const Bytes& data) {  // whole or not at all
 // Every file in the folder and one level below, whatever its name.
 std::map<juce::String, Bytes> findRoms(const juce::File& folder) {
     std::map<juce::String, Bytes> found;
+    std::map<size_t, Bytes> hi, lo;  // of su, which comes in two sizes
     if (!folder.isDirectory()) return found;
     auto files = folder.findChildFiles(juce::File::findFiles, false);
     for (const auto& below : folder.findChildFiles(juce::File::findDirectories, false))
         files.addArray(below.findChildFiles(juce::File::findFiles, false));
     for (const auto& f : files) {
         const auto size = f.getSize();
-        if (size > 0x100000 || size < 1024 || !juce::isPowerOfTwo(size)) continue;
+        if (size > 0x200000 || size < 1024 || !juce::isPowerOfTwo(size)) continue;
         Bytes data = load(f);
-        if (const char* name = k2::app::romName(data)) found.emplace(name, std::move(data));
-        if (found.size() == std::size(k2::app::kRomNames)) break;
+        const char* name = k2::app::romName(data);
+        while (!name && k2::app::halveDump(data)) name = k2::app::romName(data);
+        if (!name) continue;
+        const juce::String n(name);
+        if (n == "su_hi" || n == "su_lo") (n == "su_hi" ? hi : lo).emplace(data.size(), std::move(data));
+        else found.emplace(n, std::move(data));
+    }
+    if (const auto size = k2::app::setupPair(hi, lo)) {
+        found.emplace("su_hi", std::move(hi[size]));
+        found.emplace("su_lo", std::move(lo[size]));
+    } else if (!hi.empty()) {  // one half, so that the other one is asked for
+        found.emplace("su_hi", std::move(hi.begin()->second));
+    } else if (!lo.empty()) {
+        found.emplace("su_lo", std::move(lo.begin()->second));
     }
     return found;
 }
@@ -44,9 +60,33 @@ juce::StringArray missingFor(const std::map<juce::String, Bytes>& found, const j
     return missing;
 }
 
+juce::String osText(const juce::String& os) {
+    if (!os.startsWith("3.87C-")) return os;
+    const auto setup = os.fromFirstOccurrenceOf("-", false, false);
+    return "3.87C with setup ROM " + (setup == "VX" ? juce::String("K2VX v5.00") : "v" + setup);
+}
+
+// Which setup ROM is used at the very first start: v1.2TS (the original base bank) first, then
+// K2VX v5.00, v1.0 and v6.0; OS v1.0C comes after all of them.
+constexpr const char* kSetupOrder[] = {"3.87C-1.2TS", "3.87C-VX", "3.87C-1.0", "3.87C-6.0"};
+
+juce::String preferredOs(const juce::StringArray& available) {
+    for (const char* os : kSetupOrder)
+        if (available.contains(os)) return os;
+    return available.isEmpty() ? juce::String() : available[0];
+}
+
+// Which v3.87C to name when files are missing: the first with any of its setup ROM there, else v1.2TS.
+const char* newerOs(const std::map<juce::String, Bytes>& found) {
+    for (const char* os : kSetupOrder)
+        for (const char* name : k2::app::kRomNames)
+            if (juce::String(name).startsWith("su") && k2::app::romNeeded(name, os) && found.count(name)) return os;
+    return "3.87C-1.2TS";
+}
+
 // What both versions need, and what each needs of its own.
 juce::String missingText(const std::map<juce::String, Bytes>& found) {
-    const auto a = missingFor(found, kOsVersions[0]), b = missingFor(found, kOsVersions[1]);
+    const auto a = missingFor(found, newerOs(found)), b = missingFor(found, "1.0C");
     juce::StringArray both, onlyA, onlyB;
     for (const auto& n : a) (b.contains(n) ? both : onlyA).add(n);
     for (const auto& n : b)
@@ -54,7 +94,7 @@ juce::String missingText(const std::map<juce::String, Bytes>& found) {
     juce::StringArray text;
     if (!both.isEmpty()) text.add(both.joinIntoString(", "));
     if (!onlyA.isEmpty() && !onlyB.isEmpty())
-        text.add(onlyA.joinIntoString(", ") + " (for OS v" + kOsVersions[0] + ") or " + onlyB.joinIntoString(", ") + " (for OS v" + kOsVersions[1] + ")");
+        text.add(onlyA.joinIntoString(", ") + " (for OS v3.87C) or " + onlyB.joinIntoString(", ") + " (for OS v1.0C)");
     return text.joinIntoString("; and ");
 }
 
@@ -84,8 +124,12 @@ constexpr size_t kMostSamples = k2::Machine::kSampleWords * 2;  // bytes
 
 juce::File settingsFolder() {
     const auto other = juce::SystemStats::getEnvironmentVariable("K2_SETTINGS_DIR", {});  // for the checks
-    return other.isNotEmpty() ? juce::File(other)
-                              : juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("K2000 Reborn");
+    if (other.isNotEmpty()) return juce::File(other);
+    auto folder = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+#if JUCE_MAC
+    folder = folder.getChildFile("Application Support");  // JUCE gives ~/Library
+#endif
+    return folder.getChildFile("K2000 Reborn");
 }
 
 juce::PropertiesFile::Options settingsOptions() {
@@ -134,7 +178,7 @@ K2Processor::K2Processor(bool standalone)
           const juce::ScopedLock callback(getCallbackLock());
           if (engine_) engine_->machine().insert(d, m);
       }) {
-    wantedOs_ = standalone_ ? settings_.getValue("os", kOsVersions[0]) : juce::String(kOsVersions[0]);
+    wantedOs_ = standalone_ ? settings_.getValue("os") : juce::String();
     for (size_t i = 0; i < controls_.size(); ++i) controls_[i] = params_.getRawParameterValue(kControlIds[i]);
     volume_ = params_.getRawParameterValue("volume");
     boost_ = params_.getRawParameterValue("boost");
@@ -164,9 +208,13 @@ juce::File K2Processor::romFolder() {
 
 bool K2Processor::setRomFolder(const juce::File& folder, juce::String& err) {
     const auto found = findRoms(folder);
-    if (!missingFor(found, kOsVersions[0]).isEmpty()) {
-        err = "K2000 OS v3.87C is required for this macOS build. Not in this folder: " +
-              missingFor(found, kOsVersions[0]).joinIntoString(", ");
+    // This Intel build keeps K2000 OS v3.87C as the required engine. Setup ROMs select the
+    // compatible factory program bank; v1.2TS remains the default when it is present.
+    const juce::String requiredOs = newerOs(found);
+    const auto requiredMissing = missingFor(found, requiredOs);
+    if (!requiredMissing.isEmpty()) {
+        err = "K2000 OS v3.87C is required for this build. Not in this folder: " +
+              requiredMissing.joinIntoString(", ");
         return false;
     }
     const std::lock_guard<std::recursive_mutex> lock(stateLock_);
@@ -185,12 +233,45 @@ bool K2Processor::setRomFolder(const juce::File& folder, juce::String& err) {
 void K2Processor::look(const Found& found) {
     there_ = {};
     addForOther_ = {};
-    for (const char* os : kOsVersions) {
-        const auto missing = missingFor(found, os);
-        if (missing.isEmpty()) there_.add(os);
-        else addForOther_ = juce::String("To use OS v") + os + " as well, add " + missing.joinIntoString(", ") + ".";
+    for (const char* os : kOsVersions)
+        if (missingFor(found, os).isEmpty()) there_.add(os);
+    if (there_.isEmpty()) return;
+    const auto add = [&](const juce::String& what, const juce::String& os) {
+        addForOther_ = "To use OS v" + what + " as well, add " + missingFor(found, os).joinIntoString(", ") + ".";
+    };
+    if (there_[0] == "1.0C") add("3.87C", newerOs(found));
+    else if (!there_.contains("1.0C")) add("1.0C", "1.0C");
+    else
+        for (const char* os : kOsVersions)  // half of a setup ROM
+            if (!there_.contains(os) && missingFor(found, os).size() == 1) add(osText(os), os);
+    adoptOld();
+}
+
+void K2Processor::adoptOld() {
+    auto owner = settings_.getValue("memory387");
+    if (!there_.contains(owner)) owner = there_[0];  // as those versions chose
+    if (owner == "1.0C") return;  // no v3.87C yet
+    if (first_ && settings_.getValue("memory387").isEmpty() && file("memory", kOldName).exists()) {
+        settings_.setValue("memory387", owner);  // stays with it when more setup ROMs come
+        if (wantedOs_.isEmpty()) wantedOs_ = kOldName;
     }
-    if (there_.isEmpty()) addForOther_ = {};
+    if (wantedOs_ == kOldName) {
+        wantedOs_ = owner;
+        if (first_) settings_.setValue("os", owner);
+    }
+    if (held_.count(kOldName) && !held_.count(owner)) {
+        auto node = held_.extract(kOldName);
+        node.key() = owner;
+        held_.insert(std::move(node));
+    }
+}
+
+// Without a choice. Version 1.2.0 took the first one there is and did not note it down: who has a memory there stays with it.
+juce::String K2Processor::usualOs() const {
+    if (standalone_)
+        for (const auto& os : there_)
+            if (os != "1.0C" && file("memory", os).exists()) return os;
+    return preferredOs(there_);
 }
 
 bool K2Processor::haveRoms(const juce::String& os) {
@@ -201,7 +282,7 @@ bool K2Processor::haveRoms(const juce::String& os) {
         if (!unread_) note_ = {};
         return true;
     }
-    note_ = "OS v" + os + " can't be started. Not in " + romFolder().getFullPathName() + ": " + missingFor(found, os).joinIntoString(", ");
+    note_ = "OS v" + osText(os) + " can't be started. Not in " + romFolder().getFullPathName() + ": " + missingFor(found, os).joinIntoString(", ");
     return false;
 }
 
@@ -209,8 +290,8 @@ juce::String K2Processor::projectNote() const {
     if (!engine_ || working_) return {};
     if (held_.count(os_)) return "The memory in this project is damaged. It stays in the project as it is; changes are not saved until you erase the memory.";
     if (wantedOs_ == os_ || !held_.count(wantedOs_)) return {};
-    const bool known = juce::StringArray(kOsVersions, int(std::size(kOsVersions))).contains(wantedOs_);
-    return "The memory in this project is from OS " + wantedOs_ + (known ? ", whose ROM files are not in the ROM folder" : "") + ". It stays in the project as it is.";
+    const bool known = wantedOs_ == kOldName || juce::StringArray(kOsVersions, int(std::size(kOsVersions))).contains(wantedOs_);
+    return "The memory in this project is from OS " + osText(wantedOs_) + (known ? ", whose ROM files are not in the ROM folder" : "") + ". It stays in the project as it is.";
 }
 
 void K2Processor::timerCallback() {
@@ -318,6 +399,7 @@ void K2Processor::eraseMemory() {
     unread_ = false;
     if (first_)
         for (const char* kind : {"memory", "samples"}) file(kind, os_).deleteFile();
+    if (first_ && settings_.getValue("memory387") == os_) settings_.setValue("memory387", "erased");  // the old file stays, but unused
     start({os_, factoryRam(os_), {}, 0});
 }
 
@@ -336,7 +418,9 @@ K2Processor::Memory K2Processor::fromProject(const juce::String& os) {
 K2Processor::Memory K2Processor::fromFile(const juce::String& os) {
     Memory m;
     if (!standalone_) return m;
-    const auto f = file("memory", os), s = file("samples", os);
+    m.old = !file("memory", os).exists() && settings_.getValue("memory387") == os;
+    const auto from = m.old ? juce::String(kOldName) : os;
+    const auto f = file("memory", from), s = file("samples", from);
     m.ram = load(f);
     const Bytes samples = load(s);
     unread_ = (m.ram.empty() && f.getSize() > 0) || (samples.empty() && s.getSize() > 0);
@@ -374,19 +458,19 @@ void K2Processor::start(Memory memory) {
                                           : "Not in " + folder.getFullPathName() + ": " + missingText(found);
         return;
     }
-    const juce::String requestedOs = memory.os.isNotEmpty() ? memory.os :
-                                    wantedOs_.isNotEmpty() ? wantedOs_ : juce::String(kOsVersions[0]);
-    if (!there_.contains(requestedOs)) {
-        triedFolder_ = folder.getFullPathName();
-        message_ = "OS v" + requestedOs + " can't be started. Not in " + folder.getFullPathName() + ": " +
-                   missingFor(found, requestedOs).joinIntoString(", ");
-        return;
-    }
-    const juce::String os = requestedOs;
-    if (!memory.ram.empty() && memory.os != os) return;  // the project memory belongs to another OS; leave it untouched
+    const juce::String os = there_.contains(memory.os) ? memory.os : there_.contains(wantedOs_) ? wantedOs_ : usualOs();
+    if (!memory.ram.empty() && memory.os != os) return;  // its ROMs went in this moment; the engine goes on
     k2::Roms roms;
     for (const auto& [name, data] : found)
         if (auto* slot = k2::app::romSlot(roms, name.toStdString(), os.toStdString())) *slot = data;
+    if (os == "1.0C")  // needs none, but takes the first pair there is
+        for (const char* setup : {"suvx", "su1", "su", "su6"}) {
+            const auto hi = found.find(setup + juce::String("_hi")), lo = found.find(setup + juce::String("_lo"));
+            if (hi == found.end() || lo == found.end()) continue;
+            roms.setupHi = hi->second;
+            roms.setupLo = lo->second;
+            break;
+        }
     k2::app::emptySockets(roms);
     bool ofProject = false, ofFile = false;
     if (memory.ram.empty()) {
@@ -395,7 +479,7 @@ void K2Processor::start(Memory memory) {
     }
     if (memory.ram.empty()) {
         memory = fromFile(os);
-        ofFile = !memory.ram.empty();
+        ofFile = !memory.ram.empty() && !memory.old;  // the old one's goes into files of its own
     }
     if (memory.ram.empty()) memory.ram = factoryRam(os);
     if (memory.ram.empty()) {
