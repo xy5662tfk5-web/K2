@@ -242,12 +242,11 @@ void Panel::paintDrawing(juce::Graphics& g) {
         g.fillPath(tab);
     }
     g.setColour(skin.letters);
-    letters_->draw(g, "K2000", 28, 36, 24, false);
-    letters_->draw(g, "Reborn", 92, 36, 24, false);
+    letters_->draw(g, "K U R Z W E I L  K2000", 28, 36, 24, false);
     if (os_.isNotEmpty()) {
         g.setColour(skin.second);
         g.setFont(letters_->regular(14));
-        g.drawSingleLineText("OS v" + os_, 172, 36);
+        g.drawSingleLineText("OS v" + os_, 286, 36);
     }
 
     g.setColour(Colour(0xff08090a));
