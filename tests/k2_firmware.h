@@ -20,8 +20,12 @@ inline std::vector<uint8_t> readFile(const std::string& path) {
 inline k2::Roms loadRoms(const std::string& dir, const std::string& os = "1.0C") {
     const std::string eng = dir + (os == "3.87C" ? "/eng387" : "/eng");
     k2::Roms r{readFile(eng + "_hi.bin"), readFile(eng + "_lo.bin"), readFile(dir + "/su_hi.bin"),
-               readFile(dir + "/su_lo.bin"), readFile(dir + "/lcd_font.bin"), {}, readFile(dir + "/fx.bin")};
+               readFile(dir + "/su_lo.bin"), readFile(dir + "/lcd_font.bin"), {}, readFile(dir + "/fx.bin"), {}, {}};
     for (size_t i = 0; i < 8; ++i) r.pcm[i] = readFile(dir + "/pcm" + char('1' + i / 2) + (i & 1 ? "l" : "h") + ".bin");
+    for (size_t i = 0; i < 4; ++i) {
+        r.rm1[i] = readFile(dir + "/rm1_" + char('1' + i) + ".bin");
+        r.rm2[i] = readFile(dir + "/rm2_" + char('1' + i) + ".bin");
+    }
     return r;
 }
 
