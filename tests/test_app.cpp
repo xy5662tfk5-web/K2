@@ -432,14 +432,49 @@ TEST(rom_id) {
     k2::Roms roms = loadRoms(K2_ROM_DIR), found;
     if (roms.engHi.empty()) return std::puts("  skip: no ROMs"), void();
     for (const char* name : k2::app::kRomNames) {
-        if (!k2::app::romSlot(roms, name)) continue;  // of another OS
-        Bytes& file = *k2::app::romSlot(roms, name);
+        auto* slot = k2::app::romSlot(roms, name);
+        if (!slot || slot->empty()) continue;  // another OS, or an optional expansion not installed
+        Bytes& file = *slot;
         const char* what = k2::app::romName(file);
         CHECK(what && std::string(what) == name);
         file[file.size() / 2] ^= 1;
         CHECK(!k2::app::romName(file));
     }
     CHECK(!k2::app::romSlot(roms, "pcm5h") && !k2::app::romName({}));
+    CHECK(!k2::app::romNeeded("rm1_1", "1.0C") && !k2::app::romNeeded("rm2_4", "1.0C"));
+}
+
+TEST(rom_id_setup_pair) {  // the halves of v1.2TS and of the larger K2000 + ROM are not mixed
+    const Bytes any(1);
+    CHECK_EQ(k2::app::setupPair({{0x20000, any}, {0x80000, any}}, {{0x20000, any}, {0x80000, any}}), size_t(0x80000));
+    CHECK_EQ(k2::app::setupPair({{0x20000, any}, {0x80000, any}}, {{0x20000, any}}), size_t(0x20000));
+    CHECK_EQ(k2::app::setupPair({{0x20000, any}}, {{0x20000, any}, {0x80000, any}}), size_t(0x20000));
+    CHECK_EQ(k2::app::setupPair({{0x80000, any}}, {{0x20000, any}}), size_t(0));
+    CHECK_EQ(k2::app::setupPair({}, {}), size_t(0));
+}
+
+TEST(rom_id_expansions_are_optional) {
+    k2::Roms roms = loadRoms(K2_ROM_DIR);
+    bool any = false;
+    for (const char* name : {"rm1_1", "rm1_2", "rm1_3", "rm1_4", "rm2_1", "rm2_2", "rm2_3", "rm2_4"}) {
+        const auto* slot = k2::app::romSlot(roms, name);
+        if (!slot || slot->empty()) continue;
+        any = true;
+        const char* identified = k2::app::romName(*slot);
+        CHECK(identified && std::string(identified) == name);
+        CHECK(!k2::app::romNeeded(name, "1.0C"));
+    }
+    if (!any) std::puts("  skip: no expansion ROMs in ROM folder");
+}
+
+TEST(rom_dump_of_a_larger_chip) {
+    const Bytes rom = {1, 2, 3, 0xFF};
+    Bytes dump(8, 0xFF);  // empty, then the ROM twice
+    for (int i = 0; i < 2; ++i) dump.insert(dump.end(), rom.begin(), rom.end());
+    CHECK(k2::app::halveDump(dump) && k2::app::halveDump(dump) && dump == rom);
+    CHECK(!k2::app::halveDump(dump) && dump == rom);
+    Bytes none, one = {0xFF};
+    CHECK(!k2::app::halveDump(none) && !k2::app::halveDump(one));
 }
 
 TEST(rom_id_387) {
@@ -449,6 +484,9 @@ TEST(rom_id_387) {
         const char* what = k2::app::romName(*k2::app::romSlot(roms, name, "3.87C"));
         CHECK(what && std::string(what) == name);
     }
+    for (const auto& [os, setup] : {std::pair<std::string, std::string>{"3.87C-1.2TS", "su"}, {"3.87C-6.0", "su6"}, {"3.87C-1.0", "su1"}, {"3.87C-VX", "suvx"}})
+        for (const std::string other : {"su", "su6", "su1", "suvx"})
+            CHECK(k2::app::romNeeded(other + "_hi", os) == (other == setup) && k2::app::romNeeded("eng387_hi", os) && !k2::app::romNeeded(other + "_lo", "1.0C"));
     CHECK(!k2::app::romSlot(roms, "eng_hi", "3.87C") && !k2::app::romSlot(roms, "eng387_hi"));
 }
 

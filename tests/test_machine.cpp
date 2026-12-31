@@ -11,7 +11,7 @@ constexpr uint64_t kSecond = 16'000'000;
 
 k2::Roms blankRoms() {
     k2::Roms r{std::vector<uint8_t>(0x80000), std::vector<uint8_t>(0x80000), std::vector<uint8_t>(0x20000),
-               std::vector<uint8_t>(0x20000), std::vector<uint8_t>(1024), {}, std::vector<uint8_t>(0x10000)};
+               std::vector<uint8_t>(0x20000), std::vector<uint8_t>(1024), {}, std::vector<uint8_t>(0x10000), {}, {}};
     for (auto& v : r.pcm) v.resize(0x100000);
     return r;
 }
@@ -57,6 +57,24 @@ TEST(machine_setup_rom) {
     const uint32_t last = read32(*m, 0x2BFFFC);
     for (uint32_t a = 0x200000; a < 0x300000; a += 0x40000)
         CHECK(read32(*m, a) == 0x53524F4Du && read32(*m, a + 0x3FFFC) == last);
+}
+
+TEST(machine_setup_rom_sizes) {  // 128, 256 or 512 KB a chip, repeating through the block; both of one size
+    std::string err;
+    for (size_t half : {0x20000u, 0x40000u, 0x80000u}) {
+        auto r = blankRoms();
+        r.setupHi.assign(half, 0x11);
+        r.setupLo.assign(half, 0x22);
+        r.setupLo.back() = 0x33;
+        auto m = k2::Machine::create(r, err);
+        CHECK(m != nullptr);
+        if (!m) continue;
+        m->powerOn();
+        for (uint32_t a = 0x200000; a < 0x300000; a += uint32_t(2 * half))
+            CHECK(m->read16(a) == 0x1122 && m->read16(a + uint32_t(2 * half) - 2) == 0x1133);
+        r.setupLo.resize(half / 2);
+        CHECK(!k2::Machine::create(r, err));
+    }
 }
 
 TEST(machine_devices) {
@@ -127,6 +145,93 @@ TEST(machine_pram) {
     CHECK_EQ(m->ram().size(), 0x42000u);
     CHECK(m->setRam(ram));
     CHECK(m->ram() == ram);
+}
+
+TEST(machine_optional_expansion_roms) {
+    std::string err;
+    k2::Roms r = blankRoms();
+    r.pcm[0][0] = 0x43;
+    r.pcm[1][0] = 0x21;
+    for (auto& chip : r.rm1) chip.resize(0x200000);
+    for (auto& chip : r.rm2) chip.resize(0x200000);
+    for (size_t i = 0; i < 512; i += 2) {
+        r.rm1[0][i] = 0x34; r.rm1[0][i + 1] = 0x12;  // chips hold little-endian words
+        r.rm2[0][i] = 0xBC; r.rm2[0][i + 1] = 0x9A;
+    }
+    r.rm1[1][0] = 0x78; r.rm1[1][1] = 0x56;
+    auto m = k2::Machine::create(r, err);
+    CHECK(m != nullptr);
+    if (!m) return;
+    m->powerOn();
+    const auto bank = [&](int b) { m->write8(0x7E0001, uint8_t(0xE0 | b)); };
+    bank(4);  // base PCM, logical slot 0
+    CHECK_EQ(m->read16(0x800000), 0x4321);
+    bank(5);  // not populated
+    CHECK_EQ(m->read16(0x800000), 0xFFFF);
+    bank(6);  // RM-1 Orchestral, logical slot 4
+    CHECK_EQ(m->read16(0x800000), 0x1234);
+    CHECK_EQ(m->read16(0xA00000), 0x5678);  // second 2 MB chip
+    bank(7);  // RM-2 Contemporary, logical slot 5
+    CHECK_EQ(m->read16(0x800000), 0x9ABC);
+    bank(0);  // not populated either
+    CHECK_EQ(m->read16(0x800000), 0xFFFF);
+
+    // Calvin's voice address space is the OS's logical word layout: slot 4 at $1000000 words,
+    // slot 5 at $1400000 (the engine at $8024 selects latch bank 6 for slot 4 and 7 for slot 5).
+    CHECK_EQ(m->calvin.rom(0x3FFFFF), 0x0000);  // last word of the base PCM ROM
+    CHECK_EQ(m->calvin.rom(0x400000), 0xFFFF);  // unused logical slot 1
+    CHECK_EQ(m->calvin.rom(0x1000000), 0x1234);
+    CHECK_EQ(m->calvin.rom(0x1100000), 0x5678);  // second chip follows at 1M words
+    CHECK_EQ(m->calvin.rom(0x1400000), 0x9ABC);
+    const auto startVoice = [&](int voice, uint32_t start) {
+        const uint32_t base = uint32_t(voice * 32);
+        const auto address = [&](int offset, uint32_t value) {
+            m->calvin.write(base + uint32_t(offset), uint16_t(value >> 16));
+            m->calvin.write(base + uint32_t(offset + 2), uint16_t(value));
+        };
+        m->calvin.write(base + 0x16, 0);
+        m->calvin.write(base + 0x12, 0x8000);
+        address(0, start);
+        address(4, start + 255);
+        address(8, start);
+        m->calvin.write(base + 0x16, 1);
+    };
+    startVoice(0, 0x1000000);  // first word of RM-1, logical slot 4
+    startVoice(1, 0x1400000);  // first word of RM-2, logical slot 5
+    int32_t out[k2::Calvin::kVoices]{};
+    m->calvin.sample(out);
+    CHECK(std::abs(double(out[0]) / 32768. - 0x1234) < 1.0);
+    CHECK(std::abs(double(out[1]) / 32768. - int16_t(0x9ABC - 0x10000)) < 1.0);
+}
+
+TEST(machine_rm2_can_be_installed_without_rm1) {
+    std::string err;
+    k2::Roms r = blankRoms();
+    for (auto& chip : r.rm2) chip.resize(0x200000);
+    r.rm2[0][0] = 0xCD; r.rm2[0][1] = 0xAB;  // little-endian word $ABCD
+    auto m = k2::Machine::create(r, err);
+    CHECK(m != nullptr);
+    if (!m) return;
+    m->powerOn();
+    m->write8(0x7E0001, 0xE6);  // RM-1 bank is empty
+    CHECK_EQ(m->read16(0x800000), 0xFFFF);
+    m->write8(0x7E0001, 0xE7);  // RM-2 is still at physical bank 7, logical slot 5
+    CHECK_EQ(m->read16(0x800000), 0xABCD);
+    CHECK_EQ(m->calvin.rom(0x1000000), 0xFFFF);  // slot 4 is the absent RM-1
+    CHECK_EQ(m->calvin.rom(0x1400000), 0xABCD);
+}
+
+TEST(machine_rejects_partial_expansion_rom) {
+    std::string err;
+    k2::Roms r = blankRoms();
+    r.rm1[0].resize(0x200000);
+    CHECK(k2::Machine::create(r, err) == nullptr);
+    CHECK(err.find("RM-1 Orchestral") != std::string::npos);
+    r = blankRoms();
+    r.rm2[0].resize(0x200000);
+    r.rm2[1].resize(0x1FFFFF);
+    CHECK(k2::Machine::create(r, err) == nullptr);
+    CHECK(err.find("RM-2 Contemporary") != std::string::npos);
 }
 
 TEST(machine_sample_ram) {

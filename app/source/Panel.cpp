@@ -28,7 +28,7 @@ constexpr PanelItem kItems[] = {
     {"5", 1068, 96, 38, 18}, {"6", 1126, 96, 38, 18}, {"7", 1010, 136, 38, 18}, {"8", 1068, 136, 38, 18},
     {"9", 1126, 136, 38, 18}, {"plusminus", 1010, 176, 38, 18}, {"0", 1068, 176, 38, 18},
     {"clear", 1126, 176, 38, 18}, {"cancel", 1010, 222, 56, 20}, {"enter", 1108, 222, 56, 20},
-    {"settings", 1090, 276, 74, 18}, {"volume", 20, 330, 32, 20}, {"dataSlider", 66, 490, 32, 20},
+    {"hideKeyboard", 1006, 276, 74, 18}, {"settings", 1090, 276, 74, 18}, {"volume", 20, 330, 32, 20}, {"dataSlider", 66, 490, 32, 20},
     {"pitchWheel", 112, 406, 24, 28}, {"modWheel", 150, 476, 24, 28}, {"pressure", 188, 490, 32, 20}, {"controlPedal", 234, 490, 32, 20},
     {"footSwitch1", 282, 362, 44, 22}, {"footSwitch2", 282, 420, 44, 22},
     {"floppy", 390, 530, 220, 20}, {"scsi0", 662, 530, 230, 20}, {"scsi1", 944, 530, 230, 20},
@@ -45,7 +45,7 @@ constexpr Label kLabels[] = {
     {"8", 1087, 149, Bold}, {"VWX", 1087, 166, Second}, {"9", 1145, 149, Bold}, {"YZ", 1145, 166, Second},
     {"+/\xe2\x88\x92", 1029, 189, Bold}, {"UPPER/lower", 1029, 206, Second}, {"0", 1087, 189, Bold},
     {"0-9", 1087, 206, Second}, {"CLR", 1145, 189, Bold}, {"Space", 1145, 206, Second}, {"Cancel", 1038, 236.5f, Main},
-    {"Enter", 1136, 236.5f, Main}, {"Settings", 1127, 289.5f, Main}, {"Volume", 36, 532, Main},
+    {"Enter", 1136, 236.5f, Main}, {"Keyboard", 1043, 289.5f, Main}, {"Settings", 1127, 289.5f, Main}, {"Volume", 36, 532, Main},
     {"Data", 82, 532, Main}, {"Pitch", 124, 532, Main}, {"Mod", 162, 532, Main}, {"Pressure", 204, 532, Main}, {"Pedal", 250, 532, Main},
     {"1", 304, 377, Bold}, {"2", 304, 435, Bold}, {"Switch", 304, 356, Main}, {"Pedals", 304, 532, Main},
     {"Floppy", 367, 544, Main}, {"SCSI 0", 639, 544, Main}, {"SCSI 1", 921, 544, Main},
@@ -60,6 +60,22 @@ struct Look {
     Colour paper, ink;
 };
 const Look kLooks[] = {{Colour(0xffb9cfe8), Colour(0xff14233f)}, {Colour(0xff2f51b4), Colour(0xfff4eedd)}};  // light, dark
+// What the synth is made of: the K2000's black, and the K2VX's indigo, whose wheel, sliders and buttons are black.
+struct Skin {
+    Colour back, panel, rim;       // the case, the panel in it, and its edge
+    Colour line, second, letters;  // the green lines, the green lettering, and the other
+    Colour slot, slider, wheel, mark;  // where a slider or wheel moves, these two, and the line on them
+    Colour recess, button, pressed;
+    Colour ring, ringEnd, dimple, dimpleEnd, hollow, hollowEnd;  // of the Alpha Wheel, from above to below
+};
+const Skin kSkins[] = {
+    {Colour(0xff1b1d21), Colour(0xff26292e), Colour(0xff26292e), Colour(0xff4db071), Colour(0xff4db071), Colour(0xfff2eddc),
+     Colour(0xff0c0d0f), Colour(0xff8b919b), Colour(0xff6d737d), Colour(0xff0b0c0e), Colour(0xff060708), Colour(0xff2d3138), Colour(0xff6b7280),
+     Colour(0xffd2d5d8), Colour(0xffa4a8ad), Colour(0xffd2d5d8), Colour(0xffc4c8cc), Colour(0xff8d9296), Colour(0xffd4d8dc)},
+    {Colour(0xff2e2c72), Colour(0xff1f2950), Colour(0xff151838), Colour(0xff3c8f80), Colour(0xff62b5a4), Colour(0xffeef0f4),
+     Colour(0xff12152f), Colour(0xff1c1d22), Colour(0xff1c1d22), Colour(0xffe4e6ea), Colour(0xff0b0e20), Colour(0xff1b1c21), Colour(0xff666c7c),
+     Colour(0xff34363c), Colour(0xff1a1b1f), Colour(0xff5a5d64), Colour(0xff34363c), Colour(0xff08090a), Colour(0xff2a2c31)},
+};
 constexpr float kPress = 8, kPressed = 80;  // from where a key was struck, downward: pressure begins, and is full
 
 const k2::ButtonName* button(const char* id) {
@@ -115,10 +131,9 @@ Panel::Panel(K2Processor& p) : AudioProcessorEditor(p), processor_(p), settings_
     setOpaque(true);
     addChildComponent(settings_);
     setResizable(true, true);
-    setResizeLimits(int(kWidth * .6f), int(kHeight * .6f), int(kWidth * 2), int(kHeight * 2));
-    getConstrainer()->setFixedAspectRatio(double(kWidth) / double(kHeight));
-    const int width = juce::jlimit(int(kWidth * .6f), int(kWidth * 2), p.settings().getIntValue("panelWidth", int(kWidth)));
-    setSize(width, juce::roundToInt(float(width) * kHeight / kWidth));
+    hidden_ = p.settings().getBoolValue("hideKeyboard");
+    fit(juce::jlimit(int(kWidth * .6f), int(kWidth * 2), p.settings().getIntValue("panelWidth", int(kWidth))));
+    settings_.onVisibility = [this] { fit(getWidth()); };
     startTimerHz(30);
     timerCallback();
 }
@@ -132,7 +147,14 @@ Panel::~Panel() {
     }
 }
 
-void Panel::redraw(Rectangle<float> r) { repaint((r * (float(getWidth()) / kWidth)).getSmallestIntegerContainer().expanded(2)); }
+void Panel::fit(int width) {
+    auto& c = *getConstrainer();
+    c.setFixedAspectRatio(double(kWidth) / double(height()));
+    c.setSizeLimits(int(kWidth * .6f), int(height() * .6f), int(kWidth * 2), int(height() * 2));
+    setSize(width, juce::roundToInt(float(width) * height() / kWidth));
+}
+
+void Panel::redraw(Rectangle<float> r) { repaint(onScreen(r).getSmallestIntegerContainer().expanded(2)); }
 
 void Panel::timerCallback() {
     k2::app::Picture p;
@@ -140,6 +162,10 @@ void Panel::timerCallback() {
     const bool dark = processor_.settings().getBoolValue("darkDisplay"), turned = dark != dark_;
     dark_ = dark;
     if (turned) redraw(display());
+    if (const bool indigo = processor_.settings().getBoolValue("indigo"); indigo != indigo_) {
+        indigo_ = indigo;
+        repaint();
+    }
     const bool on = processor_.withEngine([&](k2::app::Engine& e) { fresh = e.picture(p, turned || !image_.isValid()); });
     if (fresh) {
         if (p.leds != picture_.leds) redraw({122, 268, 540, 20});
@@ -185,11 +211,26 @@ Rectangle<float> Panel::handle(const PanelItem& i) const {
 void Panel::paint(juce::Graphics& g) {
     g.addTransform(juce::AffineTransform::scale(float(getWidth()) / kWidth));
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-    const Colour edge(0xff0b0c0e), cream(0xfff2eddc), green(0xff4db071);
-    g.fillAll(Colour(0xff1b1d21));
-    g.setColour(Colour(0xff26292e));
+    if (!cut()) return paintDrawing(g);
+    g.fillAll(kSkins[indigo_].back);
+    {
+        const juce::Graphics::ScopedSaveState whole(g);
+        g.reduceClipRegion(0, 0, int(kWidth), int(kCutTop));
+        paintDrawing(g);
+    }
+    g.addTransform(juce::AffineTransform::translation(0, kCutTop - kCutEnd));
+    g.reduceClipRegion(336, int(kCutEnd), int(kWidth) - 336, int(kHeight - kCutEnd));  // the drives, without the sliders' names
+    paintDrawing(g);
+}
+
+void Panel::paintDrawing(juce::Graphics& g) {
+    const Skin& skin = kSkins[indigo_];
+    g.fillAll(skin.back);
+    g.setColour(skin.rim);
     g.fillRoundedRectangle(8, 8, 1184, 300, 6);
-    g.setColour(green);
+    g.setColour(skin.panel);
+    g.fillRoundedRectangle(9, 9, 1182, 298, 5);
+    g.setColour(skin.line);
     for (const auto [left, right] : kLines) {
         juce::Path line, tab;
         line.startNewSubPath(left + 3, kLineTop);
@@ -200,13 +241,12 @@ void Panel::paint(juce::Graphics& g) {
         tab.addQuadrilateral(left + 4, kLineTop, left + 18, kLineTop, left + 14, kLineTop + 6, left, kLineTop + 6);
         g.fillPath(tab);
     }
-    g.setColour(cream);
-    letters_->draw(g, "K2000", 28, 36, 24, false);
-    letters_->draw(g, "Reborn", 92, 36, 24, false);
+    g.setColour(skin.letters);
+    letters_->draw(g, "K U R Z W E I L  K2000", 28, 36, 24, false);
     if (os_.isNotEmpty()) {
-        g.setColour(green);
+        g.setColour(skin.second);
         g.setFont(letters_->regular(14));
-        g.drawSingleLineText("OS v" + os_, 172, 36);
+        g.drawSingleLineText("OS v" + os_, 286, 36);
     }
 
     g.setColour(Colour(0xff08090a));
@@ -230,29 +270,29 @@ void Panel::paint(juce::Graphics& g) {
         const auto* b = button(i.id);
         if (isSlider(i) || isWheel(i)) {
             const auto c = column(i);
-            g.setColour(Colour(0xff0c0d0f));
+            g.setColour(skin.slot);
             if (isWheel(i)) g.fillRoundedRectangle(c.expanded(3, 0), 8);
             else g.fillRoundedRectangle(c.withSizeKeepingCentre(6, c.getHeight()), 3);
             const auto h = handle(i);
-            g.setColour(isWheel(i) ? Colour(0xff6d737d) : Colour(0xff8b919b));
+            g.setColour(isWheel(i) ? skin.wheel : skin.slider);
             g.fillRoundedRectangle(h, 4);
-            g.setColour(edge);
+            g.setColour(skin.mark);
             g.fillRect(h.withSizeKeepingCentre(h.getWidth() - 6, 1.5f));
             continue;
         }
         if (const int d = driveOf(i); d >= 0) {
             const auto& name = disks_[size_t(d)];
-            g.setColour(Colour(0xff0c0d0f));
+            g.setColour(skin.slot);
             g.fillRoundedRectangle(i.area(), 3);
-            g.setColour(name.isEmpty() ? Colour(0xff6d737d) : cream);
+            g.setColour(name.isEmpty() ? Colour(0xff6d737d) : skin.letters);
             g.setFont(letters_->regular(13));
             g.drawText(name.isEmpty() ? "Empty" : name, i.area().reduced(8, 0), juce::Justification::centredLeft);
             continue;
         }
         const bool down = b ? std::find(pressed_.begin(), pressed_.end(), int(b->code)) != pressed_.end() : isSwitch(i) && parameter(i.id)->getValue() > .5f;
-        g.setColour(Colour(0xff060708));  // the recess, the button in it, and the light on its upper edge
+        g.setColour(skin.recess);  // the recess, the button in it, and the light on its upper edge
         g.fillRoundedRectangle(i.area().expanded(1), 4);
-        const Colour face(down ? 0xff6b7280 : 0xff2d3138);
+        const Colour face = down ? skin.pressed : skin.button;
         g.setGradientFill(juce::ColourGradient::vertical(face.brighter(.12f), i.y, face.darker(.15f), i.y + i.h));
         g.fillRoundedRectangle(i.area().reduced(.5f), 3);
         g.setColour(face.brighter(.45f));
@@ -266,7 +306,7 @@ void Panel::paint(juce::Graphics& g) {
         if (turn < 0) continue;
         const auto place = juce::AffineTransform::rotation(float(turn) * juce::MathConstants<float>::halfPi).translated(c);
         juce::Path arrow;
-        g.setColour(cream);
+        g.setColour(skin.letters);
         if (is(i, "chan+") || is(i, "chan-")) {  // wide and hollow
             arrow.addTriangle(0, -4, 9, 4, -9, 4);
             g.strokePath(arrow, juce::PathStrokeType(1.4f), place);
@@ -277,7 +317,7 @@ void Panel::paint(juce::Graphics& g) {
     }
     for (const auto& l : kLabels) {
         const juce::String words = juce::CharPointer_UTF8(l.text);
-        g.setColour(l.kind == Second ? green : cream);
+        g.setColour(l.kind == Second ? skin.second : skin.letters);
         if (l.kind == Main) {
             letters_->draw(g, words, l.x, l.y, 13);
             continue;
@@ -286,16 +326,16 @@ void Panel::paint(juce::Graphics& g) {
         g.drawSingleLineText(words, juce::roundToInt(l.x), juce::roundToInt(l.y), juce::Justification::horizontallyCentred);
     }
 
-    const auto disc = [&](Rectangle<float> r, juce::uint32 top, juce::uint32 bottom) {
-        g.setGradientFill(juce::ColourGradient::vertical(Colour(top), r.getY(), Colour(bottom), r.getBottom()));
+    const auto disc = [&](Rectangle<float> r, Colour top, Colour bottom) {
+        g.setGradientFill(juce::ColourGradient::vertical(top, r.getY(), bottom, r.getBottom()));
         g.fillEllipse(r);
     };
-    disc(wheel(), 0xff060708, 0xff0e1013);                // its side
-    disc(wheel().reduced(3), 0xffd2d5d8, 0xffa4a8ad);     // the silver ring
-    disc(wheel().reduced(6.5f), 0xff1d2024, 0xff131518);  // the face
+    disc(wheel(), Colour(0xff060708), Colour(0xff0e1013));                // its side
+    disc(wheel().reduced(3), skin.ring, skin.ringEnd);
+    disc(wheel().reduced(6.5f), Colour(0xff1d2024), Colour(0xff131518));  // the face
     const auto dimple = Rectangle<float>(33, 33).withCentre(wheel().getCentre().getPointOnCircumference(28, dial_));
-    disc(dimple, 0xffd2d5d8, 0xffc4c8cc);
-    disc(dimple.reduced(1.2f), 0xff8d9296, 0xffd4d8dc);  // hollow, with the light from above
+    disc(dimple, skin.dimple, skin.dimpleEnd);
+    disc(dimple.reduced(1.2f), skin.hollow, skin.hollowEnd);  // with the light from above
 
     for (bool black : {false, true})
         for (int k = 36; k <= 96; ++k) {
@@ -344,7 +384,7 @@ void Panel::release() {
 
 void Panel::mouseDown(const juce::MouseEvent& e) {
     release();  // of a second mouse button
-    const auto p = at(e);
+    const auto p = uncut(at(e));
     const bool right = e.mods.isPopupMenu();
     if (wheel().contains(p) && !right) {
         turning_ = true;
@@ -362,6 +402,11 @@ void Panel::mouseDown(const juce::MouseEvent& e) {
     if (!hit) return;
     if (is(*hit, "settings")) {
         settings_.open();
+    } else if (is(*hit, "hideKeyboard")) {
+        auto& s = processor_.settings();
+        processor_.reloadSettings();
+        s.setValue("hideKeyboard", hidden_ = !hidden_);
+        fit(getWidth());
     } else if (const int d = driveOf(*hit); d >= 0) {
         diskMenu(*hit, k2::Drive(d));
     } else if (const auto* b = button(hit->id)) {
@@ -460,7 +505,7 @@ void Panel::diskMenu(const PanelItem& item, k2::Drive d) {
         juce::String err;
         if (!drives.eject(d, err)) tell(err);
     });
-    const auto area = (item.area() * (float(getWidth()) / kWidth)).getSmallestIntegerContainer();
+    const auto area = onScreen(item.area()).getSmallestIntegerContainer();
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(area)).withDeletionCheck(*this));
 }
 
@@ -468,7 +513,7 @@ void Panel::diskMenu(const PanelItem& item, k2::Drive d) {
 void Panel::filesDropped(const juce::StringArray& names, int x, int y) {
     juce::Array<juce::File> files;
     for (const auto& n : names) files.add(juce::File(n));
-    const PanelItem* hit = itemAt(juce::Point<int>(x, y).toFloat() / (float(getWidth()) / kWidth));
+    const PanelItem* hit = itemAt(uncut(juce::Point<int>(x, y).toFloat() / (float(getWidth()) / kWidth)));
     const int d = hit ? driveOf(*hit) : -1;
     auto& drives = processor_.drives();
     juce::String err;
@@ -477,13 +522,13 @@ void Panel::filesDropped(const juce::StringArray& names, int x, int y) {
     tell(err);
 }
 
-// Over the wheel or the display: one click a notch. A touchpad's small steps are added up.
+// Over the wheel or the display: one click a notch, down for the next program, as in any list. A touchpad's small steps are added up.
 void Panel::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) {
     const auto p = at(e);
     if (!wheel().contains(p) && !display().contains(p)) return;
-    int clicks = w.deltaY > 0 ? 1 : w.deltaY < 0 ? -1 : 0;
+    int clicks = w.deltaY > 0 ? -1 : w.deltaY < 0 ? 1 : 0;
     if (w.isSmooth) {
-        turned_ += w.deltaY * 10;
+        turned_ -= w.deltaY * 10;
         clicks = int(turned_);
         turned_ -= float(clicks);
     }

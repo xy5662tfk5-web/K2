@@ -7,6 +7,7 @@ namespace k2 {
 namespace {
 
 constexpr size_t kEngineHalf = 0x80000, kSetupHalf = 0x20000, kFont = 1024, kPcm = 0x100000, kFx = 0x10000;
+constexpr size_t kExpansionChip = 0x200000, kSampleBankWords = 0x400000;
 constexpr size_t kRamSize = 0x40000;         // 256 KB, repeating within its block
 constexpr size_t kPramSize = 0xC0000;        // at $400000
 constexpr uint64_t kSerialByte = 5120;       // clocks per byte at 31,250 baud
@@ -21,11 +22,29 @@ std::vector<uint8_t> interleave(const std::vector<uint8_t>& hi, const std::vecto
     return v;
 }
 
-std::vector<int16_t> words(const std::array<std::vector<uint8_t>, 8>& pcm) {
-    std::vector<int16_t> v;
-    v.reserve(4 * kPcm);
+// The four expansion chips are 16-bit word-mode devices, each dump holding little-endian words
+// (the high byte is the smooth one). Each module is 4M words of the sample ROM. The OS
+// addresses the modules in logical 26-bit word space: the base PCM ROM is slot 0, RM-1
+// Orchestral slot 4 and RM-2 Contemporary slot 5 (engine $8024 maps those to latch banks
+// 4, 6 and 7). The sound chip sees the same logical word addresses.
+constexpr size_t kRm1Slot = 4, kRm2Slot = 5;
+
+std::vector<int16_t> words(const std::array<std::vector<uint8_t>, 8>& pcm, const std::array<std::vector<uint8_t>, 4>& rm1,
+                           const std::array<std::vector<uint8_t>, 4>& rm2) {
+    const bool hasRm1 = !rm1[0].empty(), hasRm2 = !rm2[0].empty();
+    const size_t slots = hasRm2 ? kRm2Slot + 1 : hasRm1 ? kRm1Slot + 1 : 1;
+    std::vector<int16_t> v(slots * kSampleBankWords, int16_t(-1));
     for (size_t chip = 0; chip < 8; chip += 2)
-        for (size_t i = 0; i < kPcm; ++i) v.push_back(int16_t(pcm[chip][i] << 8 | pcm[chip + 1][i]));
+        for (size_t i = 0; i < kPcm; ++i)
+            v[(chip / 2) * kPcm + i] = int16_t(pcm[chip][i] << 8 | pcm[chip + 1][i]);
+    const auto put = [&v](const std::array<std::vector<uint8_t>, 4>& chips, size_t slot) {
+        size_t w = slot * kSampleBankWords;
+        for (const auto& chip : chips)
+            for (size_t i = 0; i < chip.size(); i += 2)
+                v[w++] = int16_t(uint16_t(chip[i + 1]) << 8 | chip[i]);
+    };
+    if (hasRm1) put(rm1, kRm1Slot);
+    if (hasRm2) put(rm2, kRm2Slot);
     return v;
 }
 
@@ -46,7 +65,6 @@ bool knownFxRom(const Roms& roms) {
 std::unique_ptr<Machine> Machine::create(const Roms& r, std::string& err) {
     const struct { const char* name; const std::vector<uint8_t>& data; size_t size; } files[] = {
         {"eng_hi.bin", r.engHi, kEngineHalf}, {"eng_lo.bin", r.engLo, kEngineHalf},
-        {"su_hi.bin", r.setupHi, kSetupHalf}, {"su_lo.bin", r.setupLo, kSetupHalf},
         {"lcd_font.bin", r.font, kFont},
         {"pcm1h.bin", r.pcm[0], kPcm}, {"pcm1l.bin", r.pcm[1], kPcm}, {"pcm2h.bin", r.pcm[2], kPcm},
         {"pcm2l.bin", r.pcm[3], kPcm}, {"pcm3h.bin", r.pcm[4], kPcm}, {"pcm3l.bin", r.pcm[5], kPcm},
@@ -57,6 +75,23 @@ std::unique_ptr<Machine> Machine::create(const Roms& r, std::string& err) {
                   ", expected " + std::to_string(f.size) + " bytes";
             return nullptr;
         }
+    const size_t setupHalf = r.setupHi.size();
+    if (setupHalf != r.setupLo.size() || (setupHalf != kSetupHalf && setupHalf != 2 * kSetupHalf && setupHalf != 4 * kSetupHalf)) {
+        err = "su_hi.bin/su_lo.bin: expected two equal-size 128 KB, 256 KB or 512 KB Setup ROMs";
+        return nullptr;
+    }
+    const auto checkExpansion = [&err](const std::array<std::vector<uint8_t>, 4>& chips, const char* label) {
+        const bool present = std::any_of(chips.begin(), chips.end(), [](const auto& chip) { return !chip.empty(); });
+        if (!present) return true;
+        for (size_t i = 0; i < chips.size(); ++i)
+            if (chips[i].size() != kExpansionChip) {
+                err = std::string(label) + " is incomplete: " + label + " chip " + char('1' + i) +
+                      (chips[i].empty() ? " is missing" : " has " + std::to_string(chips[i].size()) + " bytes; expected 2097152");
+                return false;
+            }
+        return true;
+    };
+    if (!checkExpansion(r.rm1, "RM-1 Orchestral") || !checkExpansion(r.rm2, "RM-2 Contemporary")) return nullptr;
     Samples samples(static_cast<int16_t*>(std::calloc(kSampleWords, 2)));  // the pages come when they are used
     if (!samples) {
         err = "not enough memory";
@@ -66,7 +101,8 @@ std::unique_ptr<Machine> Machine::create(const Roms& r, std::string& err) {
 }
 
 Machine::Machine(const Roms& r, Samples samples)
-    : samples_(std::move(samples)), lcd(fontArray(r.font)), calvin(words(r.pcm), samples_.get(), kSampleWords), fx(r.fx), cpu(*this), engine_(interleave(r.engHi, r.engLo)),
+    : samples_(std::move(samples)), hasRm1_(!r.rm1[0].empty()), hasRm2_(!r.rm2[0].empty()), lcd(fontArray(r.font)),
+      calvin(words(r.pcm, r.rm1, r.rm2), samples_.get(), kSampleWords), fx(r.fx), cpu(*this), engine_(interleave(r.engHi, r.engLo)),
       setup_(interleave(r.setupHi, r.setupLo)), ram_(kRamSize), pram_(kPramSize), midi_(kMidiQueue) {}
 
 void Machine::powerOn() {
@@ -221,7 +257,7 @@ uint8_t* Machine::memory(uint32_t addr, bool write) {
         if (block1 != swapped) return &ram_[addr & (kRamSize - 1)];
         return write ? nullptr : &engine_[addr & 0xFFFFF];
     }
-    if (addr < 0x300000) return write ? nullptr : &setup_[addr & (2 * kSetupHalf - 1)];
+    if (addr < 0x300000) return write ? nullptr : &setup_[addr & (setup_.size() - 1)];
     if (addr - 0x400000 < kPramSize && addr - io_.base() >= 0x400) return &pram_[addr - 0x400000];
     return nullptr;
 }
@@ -257,12 +293,17 @@ uint16_t Machine::access(uint32_t addr, int size, bool write, uint16_t v) {
     return result;
 }
 
-// 4M words of sample memory at $800000. Banks 8 to 15 are the RAM; 4 to 7 are ROM, of which only the first block is fitted.
+// 4M words of sample memory at $800000. The low 4 latch bits are word-address bits 25 to 22:
+// banks 8 to 15 are the RAM; banks 4, 6 and 7 are the ROMs, holding logical slots 0 (base
+// PCM), 4 (RM-1 Orchestral) and 5 (RM-2 Contemporary). A bank whose module is not fitted,
+// and banks 0 to 3 and 5, read as open bus.
 bool Machine::sampleMemory(uint32_t addr, int size, bool write, uint16_t& v) {
-    const uint32_t at = uint32_t(latch_ & 7) << 22 | (addr & 0x7FFFFF) >> 1;
+    const uint32_t bank = latch_ & 7, offset = (addr & 0x7FFFFF) >> 1;
+    const uint32_t at = bank << 22 | offset;
     if (!(latch_ & 8)) {
-        if ((latch_ & 7) != 4) return false;
-        if (!write) v = calvin.rom(at & 0x3FFFFF);
+        const size_t slot = bank == 4 ? 0 : bank == 6 && hasRm1_ ? kRm1Slot : bank == 7 && hasRm2_ ? kRm2Slot : 8;
+        if (slot > kRm2Slot) return false;
+        if (!write) v = calvin.rom(uint32_t(slot * kSampleBankWords) + offset);
     } else if (!write) {
         v = uint16_t(samples_[at]);
     } else {

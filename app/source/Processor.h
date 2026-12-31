@@ -17,7 +17,9 @@
 #include "Drives.h"
 #include "app/host_clock.h"
 
-inline constexpr const char* kOsVersions[] = {"3.87C", "1.0C"};  // the first one there is, unless told otherwise
+// v3.87C once for each setup ROM, in the order in which version 1.2.0 and older chose. Now v1.2TS is the default (Processor.cpp).
+inline constexpr const char* kOsVersions[] = {"3.87C-VX", "3.87C-1.0", "3.87C-1.2TS", "3.87C-6.0", "1.0C"};
+inline constexpr const char* kOldName = "3.87C";  // up to version 1.1.0, whatever the setup ROM: one memory for v3.87C
 
 class K2Processor : public juce::AudioProcessor, private juce::Timer {
 public:
@@ -36,7 +38,7 @@ public:
     juce::File romFolder();
     juce::String os();                       // of the machine now running; empty: none
     bool hasOs(const juce::String& os);      // its ROM files were there at the last look
-    juce::String addForOther();              // the files that would bring the other version; empty: both are there, or none
+    juce::String addForOther();              // the files that would bring the other OS version, or complete a setup ROM; empty: none, or no version is there
     void setOs(const juce::String& os);      // power off, and on with the other one; each has its own memory
     void restartMachine();  // power off and on; the memory and the samples stay
     void eraseMemory();     // back to factory memory, without samples
@@ -79,6 +81,7 @@ private:
         Bytes ram;
         std::vector<int16_t> samples;
         uint32_t writes = 0;  // Machine::sampleWrites() at that time
+        bool old = false;     // from the file of version 1.1.0
     };
     struct Packed {
         juce::String memory, samples;  // as in the project
@@ -91,6 +94,8 @@ private:
     Bytes factoryRam(const juce::String& os);
     void makeFactoryRam(k2::Roms roms, juce::String os);
     void look(const Found& found);            // which versions can run
+    void adoptOld();                          // a memory of version 1.1.0 goes to one setup ROM, for good
+    juce::String usualOs() const;             // when there is no choice, or its ROMs are gone
     bool haveRoms(const juce::String& os);    // looks into the folder again; if not, note_ says what is missing
     juce::String projectNote() const;
     Packed packed();                          // of the machine now running

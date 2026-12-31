@@ -23,7 +23,14 @@ Restart or rescan your DAW after installing a plug-in. The build is not signed o
 
 ## ROM setup
 
-The emulator boots **K2000 OS v3.87C by default and requires its matching ROM set**. OS v1.0C is available only as a manual switch when its ROMs are present. ROMs are not distributed with this repository. See the [upstream ROM guide](https://github.com/rommix0/kurzweil-k2000-reborn/blob/v1.3.0/docs/guide.md#1-rom-files) for expected ROM files and optional sample/effects expansions.
+The emulator boots **K2000 OS v3.87C by default**. The Setup ROM selects the factory program bank; v1.2TS is preferred when present, while K2VX v5.00, v1.0 and v6.0 can be selected in Settings. OS v1.0C remains an optional manual switch.
+
+Optional sample expansion boards are supported:
+- **RM-1 Orchestral**: four 2 MB ROM chips; provides the sample data used by Orchestral programs 900–999 when paired with a compatible Setup ROM.
+- **RM-2 Contemporary**: four 2 MB ROM chips; provides the sample data used by Contemporary programs 800–899 with K2VX v5.00.
+- **K2VX v5.00 Setup ROM** also makes programs 600–799 available. The base v1.2TS Setup ROM alone exposes programs 1–199; installing sample boards without a matching Setup ROM does not add program numbers. A partial four-chip board is rejected.
+
+ROM dumps are **not included**. Supply your own legally obtained K2000 ROM files. The app detects ROMs by their contents, not their filenames. The upstream [ROM guide](https://github.com/rommix0/kurzweil-k2000-reborn/blob/v1.3.0/docs/guide.md#1-rom-files) lists the required dumps and compatible Setup ROM combinations. The repository also includes `tools/get_roms.py` for validating/copying your own dumps and `tools/build_k2000_plus_rom.py` for building a combined v1.2TS + K2VX Setup ROM.
 
 ## Build locally
 
