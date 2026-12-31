@@ -5,6 +5,9 @@
 - Portamento now switches a running voice to the destination sample and its playback rate, avoiding incorrect pitches across keymap zones.
 - Stereo samples start both paired voices, so both channels of stereo programs are audible.
 - The sample playback filter follows the response measured from a K2000, with regression tests for its frequency response.
+- Optional **RM-1 Orchestral** and **RM-2 Contemporary** sample ROM boards are detected and mapped to their original sample banks; each complete four-chip module is validated.
+- Recognizes Setup ROM v1.2TS, K2VX v5.00, v1.0 and v6.0, with separate program memories and matching expansion-bank behavior.
+- Adds the `K2000 + ROM` Setup ROM builder for combining user-supplied v1.2TS and K2VX dumps.
 - The macOS AU is additionally checked through JUCE's Audio Unit plugin host and Apple's auval.
 
 This repository's macOS build remains Intel x86_64 with a macOS 12.0 (Monterey) deployment target. CI packages AU, VST3, and Standalone separately.
