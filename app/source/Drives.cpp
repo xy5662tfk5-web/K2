@@ -86,6 +86,7 @@ bool Drives::gather(const juce::Array<juce::File>& from, Slot& s, juce::String& 
     for (const auto& f : from) {
         if (f.isDirectory()) {
             for (const auto& e : juce::RangedDirectoryIterator(f, true, "*", juce::File::findFiles)) {
+                if (e.getFile().getFileName().startsWithChar('.')) continue;  // macOS leaves .DS_Store and AppleDouble files
                 take(e.getFile());
                 if (files.size() > kMostFiles || others > 10000) break;
             }
