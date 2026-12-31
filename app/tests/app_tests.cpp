@@ -607,12 +607,12 @@ TEST(app_first_start_everything_wrong) {  // unreadable project memory arrives w
     CHECK(p.message().contains("damaged") && memoryIn(stateOf(p)) == "3.87C:nonsense");
 }
 
-TEST(app_vst3_loads) {
-    if (noRoms()) return;
+namespace {
+
+void loadsAndPlays(juce::AudioPluginFormat& format, const juce::String& file) {
     Folder f;
-    juce::VST3PluginFormat format;
     juce::OwnedArray<juce::PluginDescription> types;
-    format.findAllTypesForFile(types, juce::SystemStats::getEnvironmentVariable("K2_VST3", K2_VST3_PATH));  // or that of a release
+    format.findAllTypesForFile(types, file);
     CHECK_EQ(types.size(), 1);
     if (types.isEmpty()) return;
     CHECK(types[0]->name == "K2000 Reborn" && types[0]->manufacturerName == "Anthony C. Bartman" && types[0]->isInstrument);
@@ -633,6 +633,24 @@ TEST(app_vst3_loads) {
     const auto x = play(*b, 40, {{0, note(true)}});
     CHECK(loudest(x) > .003f);
 }
+
+}  // namespace
+
+TEST(app_vst3_loads) {
+    if (noRoms()) return;
+    juce::VST3PluginFormat format;
+    loadsAndPlays(format, juce::SystemStats::getEnvironmentVariable("K2_VST3", K2_VST3_PATH));  // or that of a release
+}
+
+#if JUCE_MAC
+TEST(app_au_loads) {  // macOS finds an Audio Unit only in a Components folder: copy it there first
+    if (noRoms()) return;
+    const juce::String id = "AudioUnit:Synths/aumu,K2rb,K2re";
+    juce::AudioUnitPluginFormat format;
+    if (!format.fileMightContainThisPluginType(id)) return std::printf("  skipped: the Audio Unit is not installed\n"), void();
+    loadsAndPlays(format, id);
+}
+#endif
 
 TEST(app_together) {  // four instances for a minute, with saves and restarts, sound as each does alone
     if (noRoms()) return;

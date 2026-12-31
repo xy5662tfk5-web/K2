@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version (Monterey)")
 project(k2_reborn CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -9,7 +10,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)  # the libraries go into the VST3
 if(MSVC)
   add_compile_options(/W4)
 else()
-  add_compile_options(-Wall -Wextra)
+  add_compile_options(-Wall -Wextra -ffp-contract=off)
 endif()
 
 set(K2_ROM_DIR "${CMAKE_SOURCE_DIR}/roms" CACHE PATH "ROM files, made by tools/get_roms.py")
