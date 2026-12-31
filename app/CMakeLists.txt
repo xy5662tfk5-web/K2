@@ -15,7 +15,7 @@ endif()
 # Fixed for good: a DAW finds the plugin of a saved project by these.
 juce_add_plugin(K2000Reborn
   PRODUCT_NAME "K2000 Reborn"
-  VERSION 1.0.0
+  VERSION 1.3.0
   BUNDLE_ID com.k2000reborn.k2000reborn
   COMPANY_NAME "Anthony C. Bartman"
   COMPANY_COPYRIGHT "Copyright (C) 2026 Anthony C. Bartman. Licensed under AGPL-3.0."
@@ -32,7 +32,7 @@ juce_add_binary_data(k2_fonts HEADER_NAME Fonts.h NAMESPACE Fonts SOURCES resour
 set_target_properties(k2_fonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 set(K2_APP_SOURCES source/Processor.cpp source/Drives.cpp source/Panel.cpp source/Settings.cpp)
-set(K2_APP_DEFS K2_VERSION="1.0.0" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+set(K2_APP_DEFS K2_VERSION="1.3.0" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_sources(K2000Reborn PRIVATE ${K2_APP_SOURCES})
 target_compile_definitions(K2000Reborn PUBLIC ${K2_APP_DEFS})
 target_link_libraries(K2000Reborn PRIVATE k2_app k2_fonts juce::juce_audio_utils
@@ -46,7 +46,7 @@ if(WIN32 AND EXISTS "${K2_ASIO_SDK_DIR}/common/asio.h")
 endif()
 
 # Checks without a window; the last one loads the built VST3 through JUCE's plugin host.
-juce_add_console_app(k2_app_tests PRODUCT_NAME "k2_app_tests" VERSION 1.0.0)
+juce_add_console_app(k2_app_tests PRODUCT_NAME "k2_app_tests" VERSION 1.3.0 PLUGINHOST_AU TRUE)
 target_sources(k2_app_tests PRIVATE tests/app_tests.cpp ${K2_APP_SOURCES})
 target_include_directories(k2_app_tests PRIVATE source ../tests)
 target_compile_definitions(k2_app_tests PRIVATE ${K2_APP_DEFS} JUCE_PLUGINHOST_VST3=1 JucePlugin_Name="K2000 Reborn"

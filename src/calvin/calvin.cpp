@@ -2,30 +2,30 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace k2 {
 
 namespace {
 
 constexpr int kTaps = 16, kPhases = 512, kCoefBits = 24;
+constexpr int kReach = 6;  // the filter is 0 from here on, in words
 
-double bessel0(double x) {  // the series; the same digits on every compiler
-    double term = 1, sum = 1;
-    for (int k = 1; k < 60; ++k) sum += term *= x * x / (4. * k * k);
-    return sum;
-}
-
-// A windowed sinc, one row per fraction of a word. The chip's own filter is not known; this one is as clean as the
-// recordings (NOTES.md, SAMPLE PLAYBACK). Whole numbers, so that every compiler gives the same sound.
+// One row per fraction of a word: a sum of cosines, 12 words wide. From the fork by leonardolopezchavira, who measured the
+// response on recordings of a K2000 (OS 3.87): the harmonics
+// of its Default Program at four pitches, and the white noise of this chip at three rates, all on one curve. Of half the rate of the
+// words, 0.2 is 0.45 dB up, 0.5 is 0.4 dB down, 0.78 1.7 dB, 0.86 5 dB and 0.94 10 dB down. Whole numbers, so that every compiler
+// gives the same sound.
 std::vector<int32_t> makeFilter() {
     constexpr double pi = 3.14159265358979323846;
+    constexpr double cosines[] = {.083192, .176284, .168198, .161124, .168857, .10973, .027981, .001094,
+                                  .00003, -.000023, .000015, -.000013, 0, .000007, -.000013};
     std::vector<int32_t> table;
     for (int q = 0; q <= kPhases; ++q) {
-        double h[kTaps], sum = 0;
+        double h[kTaps] = {}, sum = 0;
         for (int k = 0; k < kTaps; ++k) {
             const double d = double(q) / kPhases - (k + 1 - kTaps / 2);
-            const double x = 2 * d / kTaps;
-            h[k] = (d == 0 ? 1 : std::sin(pi * d) / (pi * d)) * bessel0(8 * std::sqrt(std::max(0., 1 - x * x)));
+            for (int n = 0; std::abs(d) < kReach && n < int(std::size(cosines)); ++n) h[k] += cosines[n] * std::cos(pi * n * d / kReach);
             sum += h[k];
         }
         for (double v : h) table.push_back(int32_t(std::lround(v / sum * (1 << kCoefBits))));
@@ -56,11 +56,19 @@ void Calvin::write(uint32_t offset, uint16_t value) {
     words_[offset >> 1] = value;
     if (offset >= kVoices * 32) return;
     Voice& v = voices_[offset >> 5];
-    if ((offset & 31) == 0x12) {  // 1.15; glides while the voice runs. The chip's own way there is not known
+    if ((offset & 31) == 0x02) {
+        // The glide of a running voice can reach another sample. The OS then writes the loop point, the end and, last, the
+        // start, and then the rate for the new sample. The voice goes on there at once.
+        if (v.running && v.mode != 3) {
+            begin(v, &words_[offset >> 5 << 4]);
+            v.moved = true;
+        }
+    } else if ((offset & 31) == 0x12) {  // 1.15; glides while the voice runs. The chip's own way there is not known
         v.from = v.rate;
         v.to = int64_t(value) << 17;
         v.step = 0;
-        if (!v.running) {
+        if (!v.running || v.moved) {  // the old rate belongs to the old sample
+            v.moved = false;
             v.rate = v.to;
             v.step = kRamp;
         }
@@ -68,6 +76,12 @@ void Calvin::write(uint32_t offset, uint16_t value) {
         const bool run = value & 1;
         if (run && !v.running) begin(v, &words_[offset >> 5 << 4]);
         v.running = run;
+        // Bit 5 starts the next voice too: the other side of a stereo layer. The OS gives that voice all its numbers but no
+        // run bit of its own, and stops it by itself.
+        if (const uint32_t next = (offset >> 5) + 1; run && value & 0x20 && next < kVoices && !voices_[next].running) {
+            begin(voices_[next], &words_[next << 4]);
+            voices_[next].running = true;
+        }
     }
 }
 
@@ -80,7 +94,9 @@ void Calvin::begin(Voice& v, const uint16_t* reg) {
     v.end = address(2) - base;
     v.loop = address(4) - base;
     v.mode = reg[11] >> 1 & 3;
-    v.sounding = v.end < size && std::min(v.loop, v.start) >= 0 && std::max(v.loop, v.start) <= v.end && (v.mode != 1 || v.start >= v.loop);
+    v.sounding = v.end < size && std::min(v.loop, v.start) >= 0 && v.loop <= v.end;
+    // Backwards, the start may lie above the end: some drums of setup ROM v6.0 play once down to a loop of a single word.
+    v.sounding = v.sounding && (v.mode == 1 ? v.start >= v.loop && v.start < size && v.start <= v.loop + v.end : v.start <= v.end);
     if (v.mode == 1) {  // down from the start to the loop point, then again from the end
         v.mirror = v.loop + v.end;
         v.start = v.mirror - v.start;
@@ -94,7 +110,7 @@ void Calvin::begin(Voice& v, const uint16_t* reg) {
         v.sounding = true;
     }
     v.position = uint64_t(v.start) << 32;
-    v.looped = false;
+    v.looped = v.moved = false;
     if (v.mode == 3) draw(v);
 }
 
