@@ -36,7 +36,17 @@ public:
     void filesDropped(const juce::StringArray&, int x, int y) override;
 
 private:
+    // Without the keyboard this strip of the drawing is left out, and what is below it moves up.
+    static constexpr float kCutTop = 310, kCutEnd = 522;
+    bool cut() const { return hidden_ && !settings_.isVisible(); }  // the settings page needs the whole height
+    float height() const { return cut() ? kHeight - (kCutEnd - kCutTop) : kHeight; }
+    void fit(int width);  // the window's shape to that
     juce::Point<float> at(const juce::MouseEvent& e) const { return e.position / (float(getWidth()) / kWidth); }
+    juce::Point<float> uncut(juce::Point<float> p) const { return cut() && p.y >= kCutTop ? p.translated(0, kCutEnd - kCutTop) : p; }
+    juce::Rectangle<float> onScreen(juce::Rectangle<float> r) const {
+        return (cut() && r.getY() >= kCutEnd ? r.translated(0, kCutTop - kCutEnd) : r) * (float(getWidth()) / kWidth);
+    }
+    void paintDrawing(juce::Graphics&);
     juce::Rectangle<float> handle(const PanelItem&) const;  // where the slider or wheel is now
     juce::RangedAudioParameter* parameter(const juce::String& id) const { return processor_.params().getParameter(id); }
     void redraw(juce::Rectangle<float>);
@@ -52,6 +62,8 @@ private:
     k2::app::Picture picture_;
     juce::Image image_;
     bool dark_ = false;  // the display: light on blue
+    bool indigo_ = false;  // the case, as the K2VX's
+    bool hidden_ = false;  // the keyboard, with the sliders, wheels and pedals
     juce::String message_;
     bool on_ = false;  // there is an engine
     juce::String os_;
