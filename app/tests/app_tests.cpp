@@ -895,7 +895,7 @@ TEST(app_panel_controls) {
     notch.deltaY = -.47f;
     panel.mouseWheelMove(m.event(Panel::display().getCentre(), false), notch);
     panel.mouseWheelMove(m.event(middle("enter"), false), notch);
-    CHECK(m.take() == (Sent{{1, 0, 1}, {1, 0, -1}}));
+    CHECK(m.take() == (Sent{{1, 0, -1}, {1, 0, 1}}));  // positive wheel delta moves to the previous program
     int clicks = 0;
     m.down(centre.getPointOnCircumference(30, 3));  // over the point where angles jump
     for (int i = 1; i <= 36; ++i) {
