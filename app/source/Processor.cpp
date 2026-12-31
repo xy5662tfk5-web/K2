@@ -208,8 +208,8 @@ juce::File K2Processor::romFolder() {
 
 bool K2Processor::setRomFolder(const juce::File& folder, juce::String& err) {
     const auto found = findRoms(folder);
-    // This Intel build keeps K2000 OS v3.87C as the required engine. Setup ROMs select the
-    // compatible factory program bank; v1.2TS remains the default when it is present.
+    // Keep K2000 OS v3.87C as the required engine on this Intel build. The Setup ROM
+    // chooses the factory program bank; v1.2TS remains the preferred default when present.
     const juce::String requiredOs = newerOs(found);
     const auto requiredMissing = missingFor(found, requiredOs);
     if (!requiredMissing.isEmpty()) {
